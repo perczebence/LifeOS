@@ -62,9 +62,25 @@ private val protocols = listOf(
 
 private val dateTimeFormatter = DateTimeFormatter.ofPattern("MM.dd HH:mm")
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FastingScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ScreenTitle(
+            title = "Böjt időzítő",
+            subtitle = "16:8, 18:6, 20:4 és OMAD követés"
+        )
+        FastingContent(modifier = Modifier.weight(1f))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FastingContent(modifier: Modifier = Modifier) {
     val activeFast by LifeOSDatabase.activeFast.collectAsState()
     val history by LifeOSDatabase.fastingHistory.collectAsState()
 
@@ -78,147 +94,151 @@ fun FastingScreen() {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        ScreenTitle(
-            title = "Böjt időzítő",
-            subtitle = "16:8, 20:4 és OMAD követés"
-        )
-
-        // Aktív vagy indító kártya
-        LifeOSCard {
-            if (activeFast == null) {
-                Text(
-                    text = "Válassz protokollt",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    protocols.forEach { p ->
-                        FilterChip(
-                            selected = selectedProtocol == p,
-                            onClick = { selectedProtocol = p },
-                            label = { Text(p.name) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Cél: ${selectedProtocol.desc} (${selectedProtocol.hours} óra)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                )
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = { LifeOSDatabase.startFast(selectedProtocol.hours, selectedProtocol.name) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Böjt indítása (${selectedProtocol.name})")
-                }
-            } else {
-                val fast = activeFast!!
-                val elapsedMillis = (nowMillis - fast.startEpochMillis).coerceAtLeast(0L)
-                val targetMillis = fast.targetHours * 3_600_000L
-                val progress = (elapsedMillis.toFloat() / targetMillis.toFloat()).coerceIn(0f, 1f)
-                val isGoalReached = elapsedMillis >= targetMillis
-                val remainingMillis = (targetMillis - elapsedMillis).coerceAtLeast(0L)
-                val overtimeMillis = (elapsedMillis - targetMillis).coerceAtLeast(0L)
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+        item {
+            LifeOSCard {
+                if (activeFast == null) {
                     Text(
-                        text = "${fast.protocolName} aktív (${fast.targetHours} óra)",
+                        text = "Válassz protokollt",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(14.dp))
-
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(180.dp)) {
-                        CircularProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxSize(),
-                            strokeWidth = 10.dp,
-                            strokeCap = StrokeCap.Round,
-                            color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "Eltelt idő",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                            )
-                            Text(
-                                text = formatDuration(elapsedMillis),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = if (isGoalReached) {
-                                    "Cél elérve (+${formatDurationShort(overtimeMillis)})"
-                                } else {
-                                    "Hátra: ${formatDurationShort(remainingMillis)}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        protocols.forEach { p ->
+                            FilterChip(
+                                selected = selectedProtocol == p,
+                                onClick = { selectedProtocol = p },
+                                label = { Text(p.name) }
                             )
                         }
                     }
-
+                    Spacer(Modifier.height(10.dp))
+                    val projectedEnd = Instant.ofEpochMilli(System.currentTimeMillis() + selectedProtocol.hours * 3_600_000L)
+                        .atZone(ZoneId.systemDefault())
+                        .format(dateTimeFormatter)
+                    Text(
+                        text = "Cél: ${selectedProtocol.desc} • Várható vég: $projectedEnd",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    )
                     Spacer(Modifier.height(14.dp))
                     Button(
-                        onClick = { LifeOSDatabase.endActiveFast() },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                        onClick = { LifeOSDatabase.startFast(selectedProtocol.hours, selectedProtocol.name) },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isGoalReached) "Böjt lezárása (Teljesítve)" else "Böjt befejezése")
+                        Text("Böjt indítása (${selectedProtocol.name})")
+                    }
+                } else {
+                    val fast = activeFast!!
+                    val elapsedMillis = (nowMillis - fast.startEpochMillis).coerceAtLeast(0L)
+                    val targetMillis = fast.targetHours * 3_600_000L
+                    val progress = (elapsedMillis.toFloat() / targetMillis.toFloat()).coerceIn(0f, 1f)
+                    val isGoalReached = elapsedMillis >= targetMillis
+                    val remainingMillis = (targetMillis - elapsedMillis).coerceAtLeast(0L)
+                    val overtimeMillis = (elapsedMillis - targetMillis).coerceAtLeast(0L)
+                    val targetEndStr = Instant.ofEpochMilli(fast.startEpochMillis + targetMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .format(dateTimeFormatter)
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "${fast.protocolName} aktív (${fast.targetHours} óra)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = "Cél időpont: $targetEndStr",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        )
+                        Spacer(Modifier.height(14.dp))
+
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(190.dp)) {
+                            CircularProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxSize(),
+                                strokeWidth = 11.dp,
+                                strokeCap = StrokeCap.Round,
+                                color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "Eltelt idő",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
+                                Text(
+                                    text = formatDuration(elapsedMillis),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = if (isGoalReached) {
+                                        "Cél elérve (+${formatDurationShort(overtimeMillis)})"
+                                    } else {
+                                        "Hátra: ${formatDurationShort(remainingMillis)}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = { LifeOSDatabase.endActiveFast() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isGoalReached) "Böjt lezárása (Teljesítve)" else "Böjt befejezése")
+                        }
                     }
                 }
             }
         }
 
-        // Előzmények
-        Text(
-            text = "Korábbi böjtök (${history.size})",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-        )
+        item {
+            Text(
+                text = "Korábbi böjtök (${history.size})",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+            )
+        }
 
         if (history.isEmpty()) {
-            LifeOSCard {
-                Text(
-                    text = "Még nincs lezárt böjt. Indíts el egyet fent a követéshez.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                )
-            }
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(history, key = { it.id }) { session ->
-                    FastingHistoryCard(
-                        session = session,
-                        onDelete = { LifeOSDatabase.deleteFastSession(session.id) }
+            item {
+                LifeOSCard {
+                    Text(
+                        text = "Még nincs lezárt böjt. Indíts el egyet fent a követéshez.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                 }
+            }
+        } else {
+            items(history, key = { it.id }) { session ->
+                FastingHistoryCard(
+                    session = session,
+                    onDelete = { LifeOSDatabase.deleteFastSession(session.id) }
+                )
             }
         }
     }

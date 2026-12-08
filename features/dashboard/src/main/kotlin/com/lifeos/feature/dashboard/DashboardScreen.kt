@@ -398,7 +398,7 @@ fun DashboardScreen() {
                         Column {
                             Text("Utolsó mérés", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                             Text(
-                                text = "${String.format(Locale.US, "%.1f", latestWeight.weightKg)} kg",
+                                text = "${String.format(Locale.US, "%.1f", latestWeight.weightKg)} kg" + (latestWeight.bodyFatPercent?.let { " • ${String.format(Locale.US, "%.1f", it)}%" } ?: ""),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )

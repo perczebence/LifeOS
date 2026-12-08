@@ -70,6 +70,10 @@ class AndroidSqlDriver(context: Context) :
             return if (cursor.isNull(idx)) null else cursor.getInt(idx)
         }
         override fun getDouble(column: String): Double = cursor.getDouble(col(column))
+        override fun getDoubleOrNull(column: String): Double? {
+            val idx = col(column)
+            return if (cursor.isNull(idx)) null else cursor.getDouble(idx)
+        }
         override fun getString(column: String): String = cursor.getString(col(column)) ?: ""
     }
 }

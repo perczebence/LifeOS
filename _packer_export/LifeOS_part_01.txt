@@ -1,0 +1,4024 @@
+# PROJECT: LifeOS | PART 01/01
+# GENERATED_UTC: 2026-12-08T06:01:17.562042+00:00
+# FILES_IN_PART: 34
+
+===== FILE: .gitattributes (66 B) =====
+# Auto detect text files and perform LF normalization
+* text=auto
+
+===== FILE: .gitignore (177 B) =====
+# Gradle & Kotlin build/cache
+.gradle/
+.kotlin/
+build/
+**/build/
+out/
+**/out/
+
+# Local machine config
+local.properties
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+*.hprof
+*.log
+
+===== FILE: build.gradle.kts (383 B) =====
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.compose.multiplatform) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+}
+
+===== FILE: gradle.properties (191 B) =====
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+org.gradle.parallel=true
+org.gradle.caching=true
+kotlin.code.style=official
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+
+===== FILE: hibalista.txt (0 B) =====
+
+===== FILE: settings.gradle.kts (775 B) =====
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "LifeOS"
+
+include(":desktopApp")
+include(":core:common")
+include(":core:ui")
+include(":core:database")
+include(":features:dashboard")
+include(":features:home_tasks")
+include(":features:weight_diet")
+include(":features:routine")
+include(":features:fasting")
+
+val hasAndroidSdk = !System.getenv("ANDROID_HOME").isNullOrBlank() ||
+    !System.getenv("ANDROID_SDK_ROOT").isNullOrBlank() ||
+    file("local.properties").exists()
+
+if (hasAndroidSdk) {
+    include(":androidApp")
+}
+
+===== FILE: androidApp/build.gradle.kts (1324 B) =====
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose.multiplatform)
+}
+
+android {
+    namespace = "com.lifeos.android"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.lifeos.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(project(":features:dashboard"))
+    implementation(project(":features:home_tasks"))
+    implementation(project(":features:weight_diet"))
+    implementation(project(":features:routine"))
+    implementation(project(":features:fasting"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+}
+
+===== FILE: androidApp/src/main/AndroidManifest.xml (1079 B) =====
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="true"
+        android:label="LifeOS"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".notifications.RoutineAlarmReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
+
+===== FILE: androidApp/src/main/kotlin/com/lifeos/android/AndroidSqlDriver.kt (2897 B) =====
+package com.lifeos.android
+
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.lifeos.core.database.SqlDriver
+import com.lifeos.core.database.SqlRow
+
+class AndroidSqlDriver(context: Context) :
+    SQLiteOpenHelper(context, "lifeos.db", null, 1), SqlDriver {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    override fun execute(sql: String, args: List<Any?>) {
+        val db = writableDatabase
+        if (args.isEmpty()) {
+            db.execSQL(sql)
+        } else {
+            db.execSQL(sql, args.toTypedArray())
+        }
+    }
+
+    override fun insert(sql: String, args: List<Any?>): Long {
+        val stmt = writableDatabase.compileStatement(sql)
+        return stmt.use { s ->
+            args.forEachIndexed { index, arg ->
+                val idx = index + 1
+                when (arg) {
+                    null -> s.bindNull(idx)
+                    is Int -> s.bindLong(idx, arg.toLong())
+                    is Long -> s.bindLong(idx, arg)
+                    is Double -> s.bindDouble(idx, arg)
+                    is String -> s.bindString(idx, arg)
+                    else -> s.bindString(idx, arg.toString())
+                }
+            }
+            s.executeInsert()
+        }
+    }
+
+    override fun <T> query(sql: String, args: List<Any?>, mapper: (SqlRow) -> T): List<T> {
+        val selectionArgs = if (args.isEmpty()) null else args.map { it?.toString() ?: "" }.toTypedArray()
+        readableDatabase.rawQuery(sql, selectionArgs).use { cursor ->
+            val row = AndroidSqlRow(cursor)
+            val result = mutableListOf<T>()
+            while (cursor.moveToNext()) {
+                result.add(mapper(row))
+            }
+            return result
+        }
+    }
+
+    private class AndroidSqlRow(private val cursor: Cursor) : SqlRow {
+        private fun col(name: String): Int = cursor.getColumnIndexOrThrow(name)
+        override fun getLong(column: String): Long = cursor.getLong(col(column))
+        override fun getLongOrNull(column: String): Long? {
+            val idx = col(column)
+            return if (cursor.isNull(idx)) null else cursor.getLong(idx)
+        }
+        override fun getInt(column: String): Int = cursor.getInt(col(column))
+        override fun getIntOrNull(column: String): Int? {
+            val idx = col(column)
+            return if (cursor.isNull(idx)) null else cursor.getInt(idx)
+        }
+        override fun getDouble(column: String): Double = cursor.getDouble(col(column))
+        override fun getString(column: String): String = cursor.getString(col(column)) ?: ""
+    }
+}
+
+===== FILE: androidApp/src/main/kotlin/com/lifeos/android/MainActivity.kt (4300 B) =====
+package com.lifeos.android
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.lifeos.android.notifications.AndroidNotificationScheduler
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.ui.LifeOSTheme
+import com.lifeos.feature.dashboard.DashboardScreen
+import com.lifeos.feature.fasting.FastingScreen
+import com.lifeos.feature.hometasks.HomeTasksScreen
+import com.lifeos.feature.routine.RoutineScreen
+import com.lifeos.feature.weightdiet.WeightDietScreen
+
+private enum class AndroidTab(val label: String, val icon: ImageVector) {
+    DASHBOARD("Főoldal", Icons.Default.Dashboard),
+    HOME("Lakás", Icons.Default.Home),
+    WEIGHT("Fogyás", Icons.Default.MonitorWeight),
+    FASTING("Böjt", Icons.Default.Timer),
+    ROUTINE("Rutin", Icons.Default.CheckCircle)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        requestNotificationPermissionIfNeeded()
+        LifeOSDatabase.init(sqlDriver = AndroidSqlDriver(applicationContext), scheduler = AndroidNotificationScheduler(applicationContext))
+
+        setContent {
+            AndroidAppRoot()
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    1001
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AndroidAppRoot() {
+    var selectedTab by remember { mutableStateOf(AndroidTab.DASHBOARD) }
+
+    LifeOSTheme {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    AndroidTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                when (selectedTab) {
+                    AndroidTab.DASHBOARD -> DashboardScreen()
+                    AndroidTab.HOME -> HomeTasksScreen()
+                    AndroidTab.WEIGHT -> WeightDietScreen()
+                    AndroidTab.FASTING -> FastingScreen()
+                    AndroidTab.ROUTINE -> RoutineScreen()
+                }
+            }
+        }
+    }
+}
+
+===== FILE: androidApp/src/main/kotlin/com/lifeos/android/notifications/AndroidNotificationScheduler.kt (2512 B) =====
+package com.lifeos.android.notifications
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.lifeos.core.common.NotificationScheduler
+import java.util.Calendar
+
+class AndroidNotificationScheduler(
+    private val context: Context
+) : NotificationScheduler {
+
+    private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    override fun scheduleDailyRoutine(id: Long, title: String, hour: Int, minute: Int) {
+        val intent = Intent(context, RoutineAlarmReceiver::class.java).apply {
+            putExtra(RoutineAlarmReceiver.EXTRA_ID, id)
+            putExtra(RoutineAlarmReceiver.EXTRA_TITLE, title)
+            putExtra(RoutineAlarmReceiver.EXTRA_HOUR, hour)
+            putExtra(RoutineAlarmReceiver.EXTRA_MINUTE, minute)
+        }
+
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            id.toInt(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val triggerCalendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+
+        val canScheduleExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+
+        if (canScheduleExact) {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerCalendar.timeInMillis,
+                pendingIntent
+            )
+        } else {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerCalendar.timeInMillis,
+                pendingIntent
+            )
+        }
+    }
+
+    override fun cancelRoutine(id: Long) {
+        val intent = Intent(context, RoutineAlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            id.toInt(),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+        }
+    }
+}
+
+===== FILE: androidApp/src/main/kotlin/com/lifeos/android/notifications/RoutineAlarmReceiver.kt (2046 B) =====
+package com.lifeos.android.notifications
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+
+class RoutineAlarmReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getLongExtra(EXTRA_ID, -1L)
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: "Napi rutin"
+        val hour = intent.getIntExtra(EXTRA_HOUR, -1)
+        val minute = intent.getIntExtra(EXTRA_MINUTE, -1)
+
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Napi rutin emlékeztetők",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Pontos óra:perc alapú rutin értesítések"
+            }
+            manager.createNotificationChannel(channel)
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("LifeOS • Ideje elvégezni")
+            .setContentText(title)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(id.toInt(), notification)
+
+        // Következő napra automatikus újraütemezés
+        if (id > 0 && hour in 0..23 && minute in 0..59) {
+            AndroidNotificationScheduler(context).scheduleDailyRoutine(id, title, hour, minute)
+        }
+    }
+
+    companion object {
+        const val CHANNEL_ID = "lifeos_routine_alerts"
+        const val EXTRA_ID = "extra_id"
+        const val EXTRA_TITLE = "extra_title"
+        const val EXTRA_HOUR = "extra_hour"
+        const val EXTRA_MINUTE = "extra_minute"
+    }
+}
+
+===== FILE: core/common/build.gradle.kts (114 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+dependencies {
+    implementation(libs.kotlinx.coroutines.core)
+}
+
+===== FILE: core/common/src/main/kotlin/com/lifeos/core/common/NotificationScheduler.kt (567 B) =====
+package com.lifeos.core.common
+
+interface NotificationScheduler {
+    fun scheduleDailyRoutine(id: Long, title: String, hour: Int, minute: Int)
+    fun cancelRoutine(id: Long)
+}
+
+object NoOpNotificationScheduler : NotificationScheduler {
+    override fun scheduleDailyRoutine(id: Long, title: String, hour: Int, minute: Int) {
+        // Windows fejlesztői környezetben nincs rendszerértesítés.
+        // Androidon ide kerül az AlarmManager (setExactAndAllowWhileIdle) implementáció.
+    }
+
+    override fun cancelRoutine(id: Long) {
+        // No-op
+    }
+}
+
+===== FILE: core/database/build.gradle.kts (156 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+dependencies {
+    implementation(project(":core:common"))
+    implementation(libs.kotlinx.coroutines.core)
+}
+
+===== FILE: core/database/src/main/kotlin/com/lifeos/core/database/LifeOSDatabase.kt (16716 B) =====
+package com.lifeos.core.database
+
+import com.lifeos.core.common.NoOpNotificationScheduler
+import com.lifeos.core.common.NotificationScheduler
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+object LifeOSDatabase {
+    private const val KEY_TARGET_WEIGHT_KG = "target_weight_kg"
+
+    private lateinit var driver: SqlDriver
+    var notificationScheduler: NotificationScheduler = NoOpNotificationScheduler
+
+    private val _homeTasks = MutableStateFlow<List<HomeTask>>(emptyList())
+    val homeTasks: StateFlow<List<HomeTask>> = _homeTasks.asStateFlow()
+
+    private val _weightEntries = MutableStateFlow<List<WeightEntry>>(emptyList())
+    val weightEntries: StateFlow<List<WeightEntry>> = _weightEntries.asStateFlow()
+
+    private val _routineItems = MutableStateFlow<List<RoutineItem>>(emptyList())
+    val routineItems: StateFlow<List<RoutineItem>> = _routineItems.asStateFlow()
+
+    private val _todayCompletedRoutineIds = MutableStateFlow<Set<Long>>(emptySet())
+    val todayCompletedRoutineIds: StateFlow<Set<Long>> = _todayCompletedRoutineIds.asStateFlow()
+
+    private val _routineStreak = MutableStateFlow(RoutineStreak())
+    val routineStreak: StateFlow<RoutineStreak> = _routineStreak.asStateFlow()
+
+    private val _activeFast = MutableStateFlow<FastingSession?>(null)
+    val activeFast: StateFlow<FastingSession?> = _activeFast.asStateFlow()
+
+    private val _fastingHistory = MutableStateFlow<List<FastingSession>>(emptyList())
+    val fastingHistory: StateFlow<List<FastingSession>> = _fastingHistory.asStateFlow()
+
+    private val _targetWeightKg = MutableStateFlow(80.0)
+    val targetWeightKg: StateFlow<Double> = _targetWeightKg.asStateFlow()
+
+    private var initialized = false
+
+    fun init(sqlDriver: SqlDriver, scheduler: NotificationScheduler = NoOpNotificationScheduler) {
+        driver = sqlDriver
+        notificationScheduler = scheduler
+        if (initialized) return
+
+        driver.execute(
+            """
+            CREATE TABLE IF NOT EXISTS home_tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                interval_days INTEGER NOT NULL,
+                last_done_epoch_day INTEGER NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Általános'
+            )
+            """.trimIndent()
+        )
+        driver.execute(
+            """
+            CREATE TABLE IF NOT EXISTS weight_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                epoch_day INTEGER NOT NULL,
+                weight_kg REAL NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                recorded_epoch_millis INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        driver.execute(
+            """
+            CREATE TABLE IF NOT EXISTS routine_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                is_mandatory INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                due_hour INTEGER,
+                due_minute INTEGER
+            )
+            """.trimIndent()
+        )
+        driver.execute(
+            """
+            CREATE TABLE IF NOT EXISTS routine_logs (
+                routine_item_id INTEGER NOT NULL,
+                epoch_day INTEGER NOT NULL,
+                PRIMARY KEY (routine_item_id, epoch_day),
+                FOREIGN KEY (routine_item_id) REFERENCES routine_items(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        driver.execute(
+            """
+            CREATE TABLE IF NOT EXISTS fasting_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                start_epoch_millis INTEGER NOT NULL,
+                end_epoch_millis INTEGER,
+                target_hours INTEGER NOT NULL DEFAULT 16,
+                protocol_name TEXT NOT NULL DEFAULT '16:8'
+            )
+            """.trimIndent()
+        )
+        driver.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        val routineCols = driver.query("PRAGMA table_info(routine_items)") { it.getString("name") }.toSet()
+        if (!routineCols.contains("due_hour")) {
+            driver.execute("ALTER TABLE routine_items ADD COLUMN due_hour INTEGER")
+        }
+        if (!routineCols.contains("due_minute")) {
+            driver.execute("ALTER TABLE routine_items ADD COLUMN due_minute INTEGER")
+        }
+
+        val weightCols = driver.query("PRAGMA table_info(weight_entries)") { it.getString("name") }.toSet()
+        if (!weightCols.contains("recorded_epoch_millis")) {
+            driver.execute("ALTER TABLE weight_entries ADD COLUMN recorded_epoch_millis INTEGER NOT NULL DEFAULT 0")
+        }
+
+        val zone = ZoneId.systemDefault()
+        val legacyRows = driver.query(
+            "SELECT id, epoch_day, recorded_epoch_millis FROM weight_entries WHERE recorded_epoch_millis <= 0"
+        ) { rs ->
+            Triple(rs.getLong("id"), rs.getLong("epoch_day"), rs.getLong("recorded_epoch_millis"))
+        }
+        for ((id, epochDay, _) in legacyRows) {
+            val millis = LocalDate.ofEpochDay(epochDay).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+            driver.execute(
+                "UPDATE weight_entries SET recorded_epoch_millis = ? WHERE id = ?",
+                listOf(millis, id)
+            )
+        }
+
+        initialized = true
+        refreshAll()
+    }
+
+    fun refreshAll() {
+        if (!::driver.isInitialized) return
+        refreshSettings()
+        refreshHomeTasks()
+        refreshWeightEntries()
+        refreshRoutine()
+        refreshFasting()
+    }
+
+    fun refreshSettings() {
+        val savedTarget = getSetting(KEY_TARGET_WEIGHT_KG)?.toDoubleOrNull()
+        _targetWeightKg.value = savedTarget ?: 80.0
+    }
+
+    fun getSetting(key: String): String? {
+        return driver.query("SELECT value FROM app_settings WHERE key = ?", listOf(key)) {
+            it.getString("value")
+        }.firstOrNull()
+    }
+
+    fun setSetting(key: String, value: String) {
+        driver.execute(
+            """
+            INSERT INTO app_settings (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """.trimIndent(),
+            listOf(key, value)
+        )
+        refreshSettings()
+    }
+
+    fun setTargetWeightKg(weightKg: Double) {
+        setSetting(KEY_TARGET_WEIGHT_KG, weightKg.toString())
+    }
+
+    fun refreshHomeTasks() {
+        val today = LocalDate.now().toEpochDay()
+        val list = driver.query(
+            "SELECT id, title, interval_days, last_done_epoch_day, category FROM home_tasks"
+        ) { rs ->
+            HomeTask(
+                id = rs.getLong("id"),
+                title = rs.getString("title"),
+                intervalDays = rs.getInt("interval_days"),
+                lastDoneEpochDay = rs.getLong("last_done_epoch_day"),
+                category = rs.getString("category")
+            )
+        }.sortedBy { it.daysRemaining(today) }
+        _homeTasks.value = list
+    }
+
+    fun addHomeTask(title: String, intervalDays: Int, category: String = "Általános") {
+        val today = LocalDate.now().toEpochDay()
+        val safeInterval = intervalDays.coerceAtLeast(1)
+        driver.insert(
+            "INSERT INTO home_tasks (title, interval_days, last_done_epoch_day, category) VALUES (?, ?, ?, ?)",
+            listOf(title.trim(), safeInterval, today - safeInterval, category.trim())
+        )
+        refreshHomeTasks()
+    }
+
+    fun updateHomeTask(taskId: Long, title: String, intervalDays: Int, category: String = "Általános") {
+        driver.execute(
+            "UPDATE home_tasks SET title = ?, interval_days = ?, category = ? WHERE id = ?",
+            listOf(title.trim(), intervalDays.coerceAtLeast(1), category.trim(), taskId)
+        )
+        refreshHomeTasks()
+    }
+
+    fun markHomeTaskDone(taskId: Long) {
+        val today = LocalDate.now().toEpochDay()
+        driver.execute(
+            "UPDATE home_tasks SET last_done_epoch_day = ? WHERE id = ?",
+            listOf(today, taskId)
+        )
+        refreshHomeTasks()
+    }
+
+    fun deleteHomeTask(taskId: Long) {
+        driver.execute("DELETE FROM home_tasks WHERE id = ?", listOf(taskId))
+        refreshHomeTasks()
+    }
+
+    fun refreshWeightEntries() {
+        _weightEntries.value = driver.query(
+            "SELECT id, epoch_day, weight_kg, note, recorded_epoch_millis FROM weight_entries ORDER BY recorded_epoch_millis DESC, id DESC"
+        ) { rs ->
+            val epochDay = rs.getLong("epoch_day")
+            val millis = rs.getLongOrNull("recorded_epoch_millis")
+                ?: LocalDate.ofEpochDay(epochDay).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            WeightEntry(
+                id = rs.getLong("id"),
+                epochDay = epochDay,
+                weightKg = rs.getDouble("weight_kg"),
+                note = rs.getString("note"),
+                recordedEpochMillis = millis
+            )
+        }
+    }
+
+    fun recordWeightEntry(
+        weightKg: Double,
+        hour: Int,
+        minute: Int,
+        note: String = "",
+        date: LocalDate = LocalDate.now()
+    ) {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        val dateTime = LocalDateTime.of(date, LocalTime.of(safeHour, safeMinute))
+        val millis = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        driver.insert(
+            "INSERT INTO weight_entries (epoch_day, weight_kg, note, recorded_epoch_millis) VALUES (?, ?, ?, ?)",
+            listOf(date.toEpochDay(), weightKg, note.trim(), millis)
+        )
+        refreshWeightEntries()
+    }
+
+    fun upsertWeightEntry(weightKg: Double, epochDay: Long = LocalDate.now().toEpochDay(), note: String = "") {
+        val now = LocalTime.now()
+        recordWeightEntry(
+            weightKg = weightKg,
+            hour = now.hour,
+            minute = now.minute,
+            note = note,
+            date = LocalDate.ofEpochDay(epochDay)
+        )
+    }
+
+    fun deleteWeightEntry(entryId: Long) {
+        driver.execute("DELETE FROM weight_entries WHERE id = ?", listOf(entryId))
+        refreshWeightEntries()
+    }
+
+    fun refreshRoutine() {
+        val today = LocalDate.now().toEpochDay()
+        val items = driver.query(
+            "SELECT id, title, is_mandatory, sort_order, due_hour, due_minute FROM routine_items ORDER BY (due_hour IS NULL) ASC, due_hour ASC, due_minute ASC, sort_order ASC, id ASC"
+        ) { rs ->
+            RoutineItem(
+                id = rs.getLong("id"),
+                title = rs.getString("title"),
+                isMandatory = rs.getInt("is_mandatory") == 1,
+                sortOrder = rs.getInt("sort_order"),
+                dueHour = rs.getIntOrNull("due_hour"),
+                dueMinute = rs.getIntOrNull("due_minute")
+            )
+        }
+
+        val logsByDay = mutableMapOf<Long, MutableSet<Long>>()
+        driver.query("SELECT epoch_day, routine_item_id FROM routine_logs") { rs ->
+            val day = rs.getLong("epoch_day")
+            val itemId = rs.getLong("routine_item_id")
+            logsByDay.getOrPut(day) { mutableSetOf() }.add(itemId)
+        }
+
+        _routineItems.value = items
+        _todayCompletedRoutineIds.value = logsByDay[today] ?: emptySet()
+        _routineStreak.value = calculateStreak(items, logsByDay, today)
+    }
+
+    private fun calculateStreak(
+        items: List<RoutineItem>,
+        logsByDay: Map<Long, Set<Long>>,
+        today: Long
+    ): RoutineStreak {
+        val mandatoryIds = items.filter { it.isMandatory }.map { it.id }.toSet()
+        val targetIds = if (mandatoryIds.isNotEmpty()) mandatoryIds else items.map { it.id }.toSet()
+        if (targetIds.isEmpty()) return RoutineStreak()
+
+        val perfectDays = logsByDay
+            .filter { (_, completedIds) -> completedIds.containsAll(targetIds) }
+            .keys
+
+        val completedToday = perfectDays.contains(today)
+
+        var current = 0
+        var checkDay = if (completedToday) today else today - 1
+        while (perfectDays.contains(checkDay)) {
+            current++
+            checkDay--
+        }
+
+        var best = 0
+        var run = 0
+        var prevDay: Long? = null
+        for (day in perfectDays.sorted()) {
+            run = if (prevDay != null && day == prevDay + 1) run + 1 else 1
+            if (run > best) best = run
+            prevDay = day
+        }
+
+        return RoutineStreak(current = current, best = best, completedToday = completedToday)
+    }
+
+    fun addRoutineItem(
+        title: String,
+        isMandatory: Boolean = true,
+        dueHour: Int? = null,
+        dueMinute: Int? = null
+    ) {
+        val cleanTitle = title.trim()
+        val h = dueHour?.coerceIn(0, 23)
+        val m = dueMinute?.coerceIn(0, 59)
+        val insertedId = driver.insert(
+            "INSERT INTO routine_items (title, is_mandatory, due_hour, due_minute) VALUES (?, ?, ?, ?)",
+            listOf(cleanTitle, if (isMandatory) 1 else 0, h, m)
+        )
+        if (insertedId > 0 && h != null && m != null) {
+            notificationScheduler.scheduleDailyRoutine(insertedId, cleanTitle, h, m)
+        }
+        refreshRoutine()
+    }
+
+    fun updateRoutineItem(
+        itemId: Long,
+        title: String,
+        isMandatory: Boolean,
+        dueHour: Int? = null,
+        dueMinute: Int? = null
+    ) {
+        val cleanTitle = title.trim()
+        val h = dueHour?.coerceIn(0, 23)
+        val m = dueMinute?.coerceIn(0, 59)
+        driver.execute(
+            "UPDATE routine_items SET title = ?, is_mandatory = ?, due_hour = ?, due_minute = ? WHERE id = ?",
+            listOf(cleanTitle, if (isMandatory) 1 else 0, h, m, itemId)
+        )
+        notificationScheduler.cancelRoutine(itemId)
+        if (h != null && m != null) {
+            notificationScheduler.scheduleDailyRoutine(itemId, cleanTitle, h, m)
+        }
+        refreshRoutine()
+    }
+
+    fun toggleRoutineToday(itemId: Long) {
+        val today = LocalDate.now().toEpochDay()
+        val isDone = _todayCompletedRoutineIds.value.contains(itemId)
+        if (isDone) {
+            driver.execute(
+                "DELETE FROM routine_logs WHERE routine_item_id = ? AND epoch_day = ?",
+                listOf(itemId, today)
+            )
+        } else {
+            driver.execute(
+                "INSERT OR IGNORE INTO routine_logs (routine_item_id, epoch_day) VALUES (?, ?)",
+                listOf(itemId, today)
+            )
+        }
+        refreshRoutine()
+    }
+
+    fun deleteRoutineItem(itemId: Long) {
+        notificationScheduler.cancelRoutine(itemId)
+        driver.execute("DELETE FROM routine_items WHERE id = ?", listOf(itemId))
+        refreshRoutine()
+    }
+
+    fun refreshFasting() {
+        val all = driver.query(
+            "SELECT id, start_epoch_millis, end_epoch_millis, target_hours, protocol_name FROM fasting_sessions ORDER BY start_epoch_millis DESC"
+        ) { rs ->
+            FastingSession(
+                id = rs.getLong("id"),
+                startEpochMillis = rs.getLong("start_epoch_millis"),
+                endEpochMillis = rs.getLongOrNull("end_epoch_millis"),
+                targetHours = rs.getInt("target_hours"),
+                protocolName = rs.getString("protocol_name")
+            )
+        }
+        _activeFast.value = all.firstOrNull { it.isActive }
+        _fastingHistory.value = all.filter { !it.isActive }
+    }
+
+    fun startFast(targetHours: Int, protocolName: String) {
+        val now = System.currentTimeMillis()
+        driver.execute(
+            "UPDATE fasting_sessions SET end_epoch_millis = ? WHERE end_epoch_millis IS NULL",
+            listOf(now)
+        )
+        driver.insert(
+            "INSERT INTO fasting_sessions (start_epoch_millis, end_epoch_millis, target_hours, protocol_name) VALUES (?, NULL, ?, ?)",
+            listOf(now, targetHours, protocolName)
+        )
+        refreshFasting()
+    }
+
+    fun endActiveFast() {
+        val now = System.currentTimeMillis()
+        driver.execute(
+            "UPDATE fasting_sessions SET end_epoch_millis = ? WHERE end_epoch_millis IS NULL",
+            listOf(now)
+        )
+        refreshFasting()
+    }
+
+    fun deleteFastSession(sessionId: Long) {
+        driver.execute("DELETE FROM fasting_sessions WHERE id = ?", listOf(sessionId))
+        refreshFasting()
+    }
+}
+
+===== FILE: core/database/src/main/kotlin/com/lifeos/core/database/Models.kt (2474 B) =====
+package com.lifeos.core.database
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+data class HomeTask(
+    val id: Long = 0,
+    val title: String,
+    val intervalDays: Int,
+    val lastDoneEpochDay: Long,
+    val category: String = "Általános"
+) {
+    fun daysRemaining(todayEpochDay: Long = LocalDate.now().toEpochDay()): Int {
+        val elapsed = (todayEpochDay - lastDoneEpochDay).toInt()
+        return intervalDays - elapsed
+    }
+
+    fun isOverdue(todayEpochDay: Long = LocalDate.now().toEpochDay()): Boolean {
+        return daysRemaining(todayEpochDay) <= 0
+    }
+}
+
+data class WeightEntry(
+    val id: Long = 0,
+    val epochDay: Long,
+    val weightKg: Double,
+    val note: String = "",
+    val recordedEpochMillis: Long = LocalDate.ofEpochDay(epochDay)
+        .atStartOfDay(ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+) {
+    fun recordedDateTime(zoneId: ZoneId = ZoneId.systemDefault()) =
+        Instant.ofEpochMilli(recordedEpochMillis).atZone(zoneId).toLocalDateTime()
+}
+
+enum class RoutineTimeStatus {
+    ANYTIME,
+    UPCOMING,
+    DUE_NOW,
+    OVERDUE
+}
+
+data class RoutineItem(
+    val id: Long = 0,
+    val title: String,
+    val isMandatory: Boolean = true,
+    val sortOrder: Int = 0,
+    val dueHour: Int? = null,
+    val dueMinute: Int? = null
+) {
+    val hasSchedule: Boolean get() = dueHour != null && dueMinute != null
+
+    fun formattedTime(): String? {
+        val h = dueHour ?: return null
+        val m = dueMinute ?: return null
+        return String.format("%02d:%02d", h, m)
+    }
+
+    fun timeStatus(now: LocalTime = LocalTime.now()): RoutineTimeStatus {
+        val h = dueHour ?: return RoutineTimeStatus.ANYTIME
+        val m = dueMinute ?: return RoutineTimeStatus.ANYTIME
+        val dueTime = LocalTime.of(h.coerceIn(0, 23), m.coerceIn(0, 59))
+        return when {
+            now.isBefore(dueTime) -> RoutineTimeStatus.UPCOMING
+            !now.isAfter(dueTime.plusMinutes(30)) -> RoutineTimeStatus.DUE_NOW
+            else -> RoutineTimeStatus.OVERDUE
+        }
+    }
+}
+
+data class RoutineStreak(
+    val current: Int = 0,
+    val best: Int = 0,
+    val completedToday: Boolean = false
+)
+
+data class FastingSession(
+    val id: Long = 0,
+    val startEpochMillis: Long,
+    val endEpochMillis: Long? = null,
+    val targetHours: Int = 16,
+    val protocolName: String = "16:8"
+) {
+    val isActive: Boolean get() = endEpochMillis == null
+}
+
+===== FILE: core/database/src/main/kotlin/com/lifeos/core/database/SqlDriver.kt (547 B) =====
+package com.lifeos.core.database
+
+interface SqlRow {
+    fun getLong(column: String): Long
+    fun getLongOrNull(column: String): Long?
+    fun getInt(column: String): Int
+    fun getIntOrNull(column: String): Int?
+    fun getDouble(column: String): Double
+    fun getString(column: String): String
+}
+
+interface SqlDriver {
+    fun execute(sql: String, args: List<Any?> = emptyList())
+    fun insert(sql: String, args: List<Any?> = emptyList()): Long
+    fun <T> query(sql: String, args: List<Any?> = emptyList(), mapper: (SqlRow) -> T): List<T>
+}
+
+===== FILE: core/ui/build.gradle.kts (344 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+dependencies {
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(compose.ui)
+}
+
+===== FILE: core/ui/src/main/kotlin/com/lifeos/core/ui/LifeOSTheme.kt (2246 B) =====
+package com.lifeos.core.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+private val LifeOSDarkColors = darkColorScheme(
+    primary = Color(0xFF4ADE80),        // Zöld akcentus (haladás / pipa)
+    onPrimary = Color(0xFF052E16),
+    secondary = Color(0xFF38BDF8),      // Kék akcentus (infó)
+    error = Color(0xFFF87171),          // Piros (csúszás / sürgős)
+    background = Color(0xFF0F1115),     // Mély sötét háttér
+    surface = Color(0xFF181B22),        // Kártyák és navigációs sáv
+    surfaceVariant = Color(0xFF232833),
+    onBackground = Color(0xFFF1F5F9),
+    onSurface = Color(0xFFE2E8F0)
+)
+
+@Composable
+fun LifeOSTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = LifeOSDarkColors,
+        content = content
+    )
+}
+
+@Composable
+fun ScreenTitle(title: String, subtitle: String) {
+    Column(modifier = Modifier.padding(bottom = 16.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
+    }
+}
+
+@Composable
+fun LifeOSCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), content = content)
+    }
+}
+
+===== FILE: desktopApp/build.gradle.kts (849 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(project(":features:dashboard"))
+    implementation(project(":features:home_tasks"))
+    implementation(project(":features:weight_diet"))
+    implementation(project(":features:routine"))
+    implementation(project(":features:fasting"))
+
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.sqlite.jdbc)
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.lifeos.desktop.MainKt"
+    }
+}
+
+===== FILE: desktopApp/src/main/kotlin/com/lifeos/desktop/JdbcSqlDriver.kt (3257 B) =====
+package com.lifeos.desktop
+
+import com.lifeos.core.database.SqlDriver
+import com.lifeos.core.database.SqlRow
+import java.io.File
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.Statement
+import java.sql.Types
+
+class JdbcSqlDriver : SqlDriver {
+    private val dbFile: File by lazy {
+        val dir = File(System.getProperty("user.home"), ".lifeos")
+        if (!dir.exists()) dir.mkdirs()
+        File(dir, "lifeos.db")
+    }
+
+    private val jdbcUrl: String
+        get() = "jdbc:sqlite:${dbFile.absolutePath}"
+
+    private fun <T> withConnection(block: (Connection) -> T): T {
+        return DriverManager.getConnection(jdbcUrl).use { conn ->
+            conn.createStatement().use { it.execute("PRAGMA foreign_keys = ON") }
+            block(conn)
+        }
+    }
+
+    private fun bindArgs(ps: PreparedStatement, args: List<Any?>) {
+        args.forEachIndexed { index, arg ->
+            val idx = index + 1
+            when (arg) {
+                null -> ps.setNull(idx, Types.NULL)
+                is Int -> ps.setInt(idx, arg)
+                is Long -> ps.setLong(idx, arg)
+                is Double -> ps.setDouble(idx, arg)
+                is String -> ps.setString(idx, arg)
+                else -> ps.setString(idx, arg.toString())
+            }
+        }
+    }
+
+    override fun execute(sql: String, args: List<Any?>) {
+        withConnection { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                bindArgs(ps, args)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    override fun insert(sql: String, args: List<Any?>): Long {
+        return withConnection { conn ->
+            conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS).use { ps ->
+                bindArgs(ps, args)
+                ps.executeUpdate()
+                ps.generatedKeys.use { keys ->
+                    if (keys.next()) keys.getLong(1) else -1L
+                }
+            }
+        }
+    }
+
+    override fun <T> query(sql: String, args: List<Any?>, mapper: (SqlRow) -> T): List<T> {
+        return withConnection { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                bindArgs(ps, args)
+                ps.executeQuery().use { rs ->
+                    val row = JdbcSqlRow(rs)
+                    val result = mutableListOf<T>()
+                    while (rs.next()) {
+                        result.add(mapper(row))
+                    }
+                    result
+                }
+            }
+        }
+    }
+
+    private class JdbcSqlRow(private val rs: ResultSet) : SqlRow {
+        override fun getLong(column: String): Long = rs.getLong(column)
+        override fun getLongOrNull(column: String): Long? {
+            val v = rs.getLong(column)
+            return if (rs.wasNull()) null else v
+        }
+        override fun getInt(column: String): Int = rs.getInt(column)
+        override fun getIntOrNull(column: String): Int? {
+            val v = rs.getInt(column)
+            return if (rs.wasNull()) null else v
+        }
+        override fun getDouble(column: String): Double = rs.getDouble(column)
+        override fun getString(column: String): String = rs.getString(column) ?: ""
+    }
+}
+
+===== FILE: desktopApp/src/main/kotlin/com/lifeos/desktop/Main.kt (3448 B) =====
+package com.lifeos.desktop
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.ui.LifeOSTheme
+import com.lifeos.feature.dashboard.DashboardScreen
+import com.lifeos.feature.fasting.FastingScreen
+import com.lifeos.feature.hometasks.HomeTasksScreen
+import com.lifeos.feature.routine.RoutineScreen
+import com.lifeos.feature.weightdiet.WeightDietScreen
+
+private enum class AppTab(val label: String, val icon: ImageVector) {
+    DASHBOARD("Főoldal", Icons.Default.Dashboard),
+    HOME("Lakás", Icons.Default.Home),
+    WEIGHT("Fogyás", Icons.Default.MonitorWeight),
+    FASTING("Böjt", Icons.Default.Timer),
+    ROUTINE("Rutin", Icons.Default.CheckCircle)
+}
+
+@Composable
+private fun LifeOSAppRoot() {
+    var selectedTab by remember { mutableStateOf(AppTab.DASHBOARD) }
+
+    LifeOSTheme {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    AppTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                when (selectedTab) {
+                    AppTab.DASHBOARD -> DashboardScreen()
+                    AppTab.HOME -> HomeTasksScreen()
+                    AppTab.WEIGHT -> WeightDietScreen()
+                    AppTab.FASTING -> FastingScreen()
+                    AppTab.ROUTINE -> RoutineScreen()
+                }
+            }
+        }
+    }
+}
+
+fun main() {
+    LifeOSDatabase.init(sqlDriver = JdbcSqlDriver())
+    application {
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = "LifeOS (Windows Dev)",
+            state = rememberWindowState(width = 412.dp, height = 850.dp)
+        ) {
+            LifeOSAppRoot()
+        }
+    }
+}
+
+===== FILE: features/dashboard/build.gradle.kts (475 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(compose.ui)
+}
+
+===== FILE: features/dashboard/src/main/kotlin/com/lifeos/feature/dashboard/DashboardScreen.kt (21750 B) =====
+package com.lifeos.feature.dashboard
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.database.RoutineTimeStatus
+import com.lifeos.core.ui.LifeOSCard
+import com.lifeos.core.ui.ScreenTitle
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.Locale
+
+@Composable
+fun DashboardScreen() {
+    val homeTasks by LifeOSDatabase.homeTasks.collectAsState()
+    val weightEntries by LifeOSDatabase.weightEntries.collectAsState()
+    val routineItems by LifeOSDatabase.routineItems.collectAsState()
+    val completedRoutineIds by LifeOSDatabase.todayCompletedRoutineIds.collectAsState()
+    val streak by LifeOSDatabase.routineStreak.collectAsState()
+    val activeFast by LifeOSDatabase.activeFast.collectAsState()
+
+    val today = remember { LocalDate.now().toEpochDay() }
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowTime = LocalTime.now()
+            delay(15_000L)
+        }
+    }
+
+    LaunchedEffect(activeFast) {
+        while (activeFast != null) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val overdueTasks = homeTasks.filter { it.isOverdue(today) }
+    val latestWeight = weightEntries.firstOrNull()
+    val weighedToday = latestWeight?.epochDay == today
+    val movingAvg7 = if (weightEntries.isEmpty()) null else weightEntries.take(7).map { it.weightKg }.average()
+
+    val mandatoryRoutines = routineItems.filter { it.isMandatory }
+    val targetRoutines = if (mandatoryRoutines.isNotEmpty()) mandatoryRoutines else routineItems
+    val completedTargetRoutines = targetRoutines.count { completedRoutineIds.contains(it.id) }
+
+    val urgentRoutines = routineItems.filter { item ->
+        !completedRoutineIds.contains(item.id) &&
+            (item.timeStatus(nowTime) == RoutineTimeStatus.DUE_NOW ||
+                item.timeStatus(nowTime) == RoutineTimeStatus.OVERDUE)
+    }
+
+    val totalPoints = targetRoutines.size + 2
+    val earnedPoints = completedTargetRoutines +
+        (if (weighedToday) 1 else 0) +
+        (if (homeTasks.isNotEmpty() && overdueTasks.isEmpty()) 1 else 0)
+    val dailyScore = if (totalPoints == 0) 0f else (earnedPoints.toFloat() / totalPoints.toFloat()).coerceIn(0f, 1f)
+    val scorePercent = (dailyScore * 100).toInt()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            ScreenTitle(
+                title = "Áttekintés",
+                subtitle = "Napi fókusz és összesített státusz"
+            )
+        }
+
+        // 1. Napi Zárás + Streak
+        item {
+            LifeOSCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Napi Zárás",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val fireColor = when {
+                                streak.completedToday -> MaterialTheme.colorScheme.primary
+                                streak.current > 0 -> Color(0xFFFBBF24)
+                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            }
+                            Icon(
+                                Icons.Default.LocalFireDepartment,
+                                contentDescription = "Streak",
+                                tint = fireColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "${streak.current} napos lánc (rekord: ${streak.best})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fireColor
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "$scorePercent%",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            scorePercent >= 80 -> MaterialTheme.colorScheme.primary
+                            scorePercent >= 40 -> Color(0xFFFBBF24)
+                            else -> MaterialTheme.colorScheme.error
+                        }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { dailyScore },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Rutin: $completedTargetRoutines/${targetRoutines.size} • Súlymérés: ${if (weighedToday) "OK" else "Hiányzik"} • Lakás: ${if (overdueTasks.isEmpty()) "Rendben" else "${overdueTasks.size} sürgős"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                )
+            }
+        }
+
+        // 2. Aktív böjt időzítő (élő)
+        activeFast?.let { fast ->
+            item {
+                val elapsedMillis = (nowMillis - fast.startEpochMillis).coerceAtLeast(0L)
+                val targetMillis = fast.targetHours * 3_600_000L
+                val progress = (elapsedMillis.toFloat() / targetMillis.toFloat()).coerceIn(0f, 1f)
+                val isGoalReached = elapsedMillis >= targetMillis
+                val remainingMillis = (targetMillis - elapsedMillis).coerceAtLeast(0L)
+                val overtimeMillis = (elapsedMillis - targetMillis).coerceAtLeast(0L)
+                val accentColor = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+
+                LifeOSCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Timer,
+                                contentDescription = "Aktív böjt",
+                                tint = accentColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Aktív böjt (${fast.protocolName})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentColor
+                            )
+                        }
+                        Text(
+                            text = formatDuration(elapsedMillis),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = accentColor,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isGoalReached) {
+                                "Cél elérve (+${formatDurationShort(overtimeMillis)})"
+                            } else {
+                                "Hátra: ${formatDurationShort(remainingMillis)}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        )
+                        Button(
+                            onClick = { LifeOSDatabase.endActiveFast() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (isGoalReached) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Lezárás")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Aktuális és csúszásban lévő időzített rutinok
+        if (urgentRoutines.isNotEmpty()) {
+            item {
+                val hasOverdue = urgentRoutines.any { it.timeStatus(nowTime) == RoutineTimeStatus.OVERDUE }
+                LifeOSCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = if (hasOverdue) MaterialTheme.colorScheme.error else Color(0xFFFBBF24),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Most aktuális rutinok (${urgentRoutines.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hasOverdue) MaterialTheme.colorScheme.error else Color(0xFFFBBF24)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+
+                    urgentRoutines.forEachIndexed { idx, item ->
+                        if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        val isOverdue = item.timeStatus(nowTime) == RoutineTimeStatus.OVERDUE
+                        val timeStr = item.formattedTime() ?: ""
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (isOverdue) "$timeStr • Csúszásban" else "$timeStr • Aktuális",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isOverdue) MaterialTheme.colorScheme.error else Color(0xFFFBBF24)
+                                )
+                            }
+                            Button(
+                                onClick = { LifeOSDatabase.toggleRoutineToday(item.id) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Kész")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Sürgős lakásfeladatok
+        item {
+            LifeOSCard {
+                Text(
+                    text = "Sürgős lakásfeladatok (${overdueTasks.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (overdueTasks.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(8.dp))
+
+                if (homeTasks.isEmpty()) {
+                    Text(
+                        text = "Nincs még felvett feladat. Nyisd meg a Lakás fület a kezdéshez.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                } else if (overdueTasks.isEmpty()) {
+                    Text(
+                        text = "Minden rendben a lakásban, nincs lejárt feladat.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                    )
+                } else {
+                    overdueTasks.take(4).forEachIndexed { idx, task ->
+                        if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        val daysLeft = task.daysRemaining(today)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = task.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (daysLeft < 0) "${-daysLeft} napja lejárt" else "Ma esedékes",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (daysLeft < 0) MaterialTheme.colorScheme.error else Color(0xFFFBBF24)
+                                )
+                            }
+                            Button(
+                                onClick = { LifeOSDatabase.markHomeTaskDone(task.id) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Kész")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Fogyás trend
+        item {
+            LifeOSCard {
+                Text(
+                    text = "Fogyás trend",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                if (latestWeight == null) {
+                    Text(
+                        text = "Még nincs rögzített súlyadat. A Fogyás fülön add meg a mai mérést.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("Utolsó mérés", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                            Text(
+                                text = "${String.format(Locale.US, "%.1f", latestWeight.weightKg)} kg",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("7 napos átlag", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                            Text(
+                                text = movingAvg7?.let { "${String.format(Locale.US, "%.1f", it)} kg" } ?: "–",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                    if (!weighedToday) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "A mai súlymérés még hiányzik.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFFBBF24)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatDuration(millis: Long): String {
+    val totalSec = millis / 1000
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    return String.format("%02d:%02d:%02d", hours, minutes, seconds)
+}
+
+private fun formatDurationShort(millis: Long): String {
+    val totalMin = millis / 60_000
+    val hours = totalMin / 60
+    val minutes = totalMin % 60
+    return "${hours}ó ${minutes}p"
+}
+
+===== FILE: features/fasting/build.gradle.kts (473 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(compose.ui)
+}
+
+===== FILE: features/fasting/src/main/kotlin/com/lifeos/feature/fasting/FastingScreen.kt (12525 B) =====
+package com.lifeos.feature.fasting
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.lifeos.core.database.FastingSession
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.ui.LifeOSCard
+import com.lifeos.core.ui.ScreenTitle
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private data class FastProtocol(val name: String, val hours: Int, val desc: String)
+
+private val protocols = listOf(
+    FastProtocol("16:8", 16, "16 óra böjt"),
+    FastProtocol("18:6", 18, "18 óra böjt"),
+    FastProtocol("20:4", 20, "20 óra böjt"),
+    FastProtocol("OMAD", 23, "23 óra böjt")
+)
+
+private val dateTimeFormatter = DateTimeFormatter.ofPattern("MM.dd HH:mm")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FastingScreen() {
+    val activeFast by LifeOSDatabase.activeFast.collectAsState()
+    val history by LifeOSDatabase.fastingHistory.collectAsState()
+
+    var selectedProtocol by remember { mutableStateOf(protocols.first()) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(activeFast) {
+        while (activeFast != null) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ScreenTitle(
+            title = "Böjt időzítő",
+            subtitle = "16:8, 20:4 és OMAD követés"
+        )
+
+        // Aktív vagy indító kártya
+        LifeOSCard {
+            if (activeFast == null) {
+                Text(
+                    text = "Válassz protokollt",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    protocols.forEach { p ->
+                        FilterChip(
+                            selected = selectedProtocol == p,
+                            onClick = { selectedProtocol = p },
+                            label = { Text(p.name) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Cél: ${selectedProtocol.desc} (${selectedProtocol.hours} óra)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                )
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = { LifeOSDatabase.startFast(selectedProtocol.hours, selectedProtocol.name) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Böjt indítása (${selectedProtocol.name})")
+                }
+            } else {
+                val fast = activeFast!!
+                val elapsedMillis = (nowMillis - fast.startEpochMillis).coerceAtLeast(0L)
+                val targetMillis = fast.targetHours * 3_600_000L
+                val progress = (elapsedMillis.toFloat() / targetMillis.toFloat()).coerceIn(0f, 1f)
+                val isGoalReached = elapsedMillis >= targetMillis
+                val remainingMillis = (targetMillis - elapsedMillis).coerceAtLeast(0L)
+                val overtimeMillis = (elapsedMillis - targetMillis).coerceAtLeast(0L)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "${fast.protocolName} aktív (${fast.targetHours} óra)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(Modifier.height(14.dp))
+
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(180.dp)) {
+                        CircularProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxSize(),
+                            strokeWidth = 10.dp,
+                            strokeCap = StrokeCap.Round,
+                            color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "Eltelt idő",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            )
+                            Text(
+                                text = formatDuration(elapsedMillis),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = if (isGoalReached) {
+                                    "Cél elérve (+${formatDurationShort(overtimeMillis)})"
+                                } else {
+                                    "Hátra: ${formatDurationShort(remainingMillis)}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { LifeOSDatabase.endActiveFast() },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isGoalReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isGoalReached) "Böjt lezárása (Teljesítve)" else "Böjt befejezése")
+                    }
+                }
+            }
+        }
+
+        // Előzmények
+        Text(
+            text = "Korábbi böjtök (${history.size})",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+        )
+
+        if (history.isEmpty()) {
+            LifeOSCard {
+                Text(
+                    text = "Még nincs lezárt böjt. Indíts el egyet fent a követéshez.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(history, key = { it.id }) { session ->
+                    FastingHistoryCard(
+                        session = session,
+                        onDelete = { LifeOSDatabase.deleteFastSession(session.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FastingHistoryCard(
+    session: FastingSession,
+    onDelete: () -> Unit
+) {
+    val end = session.endEpochMillis ?: session.startEpochMillis
+    val durationMillis = (end - session.startEpochMillis).coerceAtLeast(0L)
+    val reached = durationMillis >= session.targetHours * 3_600_000L
+
+    val startStr = Instant.ofEpochMilli(session.startEpochMillis)
+        .atZone(ZoneId.systemDefault())
+        .format(dateTimeFormatter)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${session.protocolName} • $startStr",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Text(
+                    text = formatDurationShort(durationMillis),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Törlés",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun formatDuration(millis: Long): String {
+    val totalSec = millis / 1000
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    return String.format("%02d:%02d:%02d", hours, minutes, seconds)
+}
+
+private fun formatDurationShort(millis: Long): String {
+    val totalMin = millis / 60_000
+    val hours = totalMin / 60
+    val minutes = totalMin % 60
+    return "${hours}ó ${minutes}p"
+}
+
+===== FILE: features/home_tasks/build.gradle.kts (475 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(compose.ui)
+}
+
+===== FILE: features/home_tasks/src/main/kotlin/com/lifeos/feature/hometasks/HomeTasksScreen.kt (19238 B) =====
+package com.lifeos.feature.hometasks
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.lifeos.core.database.HomeTask
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.ui.LifeOSCard
+import com.lifeos.core.ui.ScreenTitle
+import java.time.LocalDate
+
+@Composable
+fun HomeTasksScreen() {
+    val tasks by LifeOSDatabase.homeTasks.collectAsState()
+    val today = remember { LocalDate.now().toEpochDay() }
+
+    var showAddDialog by remember { mutableStateOf(false) }
+    var taskToEdit by remember { mutableStateOf<HomeTask?>(null) }
+    var taskToDelete by remember { mutableStateOf<HomeTask?>(null) }
+
+    val overdueCount = tasks.count { it.isOverdue(today) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Új feladat")
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                ScreenTitle(
+                    title = "Lakás",
+                    subtitle = if (tasks.isEmpty()) {
+                        "Intervallum alapú takarítás és karbantartás"
+                    } else {
+                        "$overdueCount sürgős / ${tasks.size} aktív feladat"
+                    }
+                )
+
+                if (tasks.isEmpty()) {
+                    EmptyHomeTasksState(
+                        onAddClick = { showAddDialog = true },
+                        onLoadDefaults = {
+                            LifeOSDatabase.addHomeTask("Porszívózás", 4, "Nappali")
+                            LifeOSDatabase.addHomeTask("Fürdőszoba takarítás", 7, "Fürdő")
+                            LifeOSDatabase.addHomeTask("Konyhapult és tűzhely", 3, "Konyha")
+                            LifeOSDatabase.addHomeTask("Felmosás", 7, "Általános")
+                            LifeOSDatabase.addHomeTask("Ágyneműcsere", 14, "Háló")
+                        }
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        items(tasks, key = { it.id }) { task ->
+                            HomeTaskItemCard(
+                                task = task,
+                                todayEpochDay = today,
+                                onDone = { LifeOSDatabase.markHomeTaskDone(task.id) },
+                                onEditRequest = { taskToEdit = task },
+                                onDeleteRequest = { taskToDelete = task }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showAddDialog) {
+            HomeTaskOverlayDialog(
+                initialTask = null,
+                onDismiss = { showAddDialog = false },
+                onConfirm = { title, interval, category ->
+                    LifeOSDatabase.addHomeTask(title, interval, category)
+                    showAddDialog = false
+                }
+            )
+        }
+
+        taskToEdit?.let { editing ->
+            HomeTaskOverlayDialog(
+                initialTask = editing,
+                onDismiss = { taskToEdit = null },
+                onConfirm = { title, interval, category ->
+                    LifeOSDatabase.updateHomeTask(editing.id, title, interval, category)
+                    taskToEdit = null
+                }
+            )
+        }
+
+        taskToDelete?.let { task ->
+            OverlayConfirmDialog(
+                title = "Feladat törlése",
+                message = "Biztosan törlöd ezt a feladatot: \"${task.title}\"?",
+                confirmLabel = "Törlés",
+                isDestructive = true,
+                onDismiss = { taskToDelete = null },
+                onConfirm = {
+                    LifeOSDatabase.deleteHomeTask(task.id)
+                    taskToDelete = null
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyHomeTasksState(
+    onAddClick: () -> Unit,
+    onLoadDefaults: () -> Unit
+) {
+    LifeOSCard {
+        Text(
+            text = "Még nincs felvett lakásfeladat",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Adj hozzá saját rotációs feladatokat, vagy tölts be 5 alapértelmezett takarítási ciklust egy kattintással.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onLoadDefaults) {
+                Text("Alapcsomag betöltése")
+            }
+            OutlinedButton(onClick = onAddClick) {
+                Text("Új feladat")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTaskItemCard(
+    task: HomeTask,
+    todayEpochDay: Long,
+    onDone: () -> Unit,
+    onEditRequest: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    val daysLeft = task.daysRemaining(todayEpochDay)
+    val accentColor = when {
+        daysLeft < 0 -> MaterialTheme.colorScheme.error
+        daysLeft == 0 -> Color(0xFFFBBF24)
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val statusText = when {
+        daysLeft < 0 -> "${-daysLeft} napja lejárt"
+        daysLeft == 0 -> "Ma esedékes"
+        daysLeft == 1 -> "Holnap esedékes"
+        else -> "$daysLeft nap múlva"
+    }
+
+    val elapsed = (todayEpochDay - task.lastDoneEpochDay).coerceAtLeast(0).toFloat()
+    val progress = (elapsed / task.intervalDays.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = if (daysLeft <= 0) BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)) else null
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${task.category} • ${task.intervalDays} naponta",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onEditRequest, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Szerkesztés",
+                            tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(onClick = onDeleteRequest, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Törlés",
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = onDone,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (daysLeft <= 0) accentColor else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (daysLeft <= 0) Color(0xFF0F1115) else MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Kész")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(5.dp),
+                color = accentColor,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeTaskOverlayDialog(
+    initialTask: HomeTask?,
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, intervalDays: Int, category: String) -> Unit
+) {
+    val isEdit = initialTask != null
+    var title by remember(initialTask) { mutableStateOf(initialTask?.title ?: "") }
+    var intervalText by remember(initialTask) { mutableStateOf((initialTask?.intervalDays ?: 7).toString()) }
+    var category by remember(initialTask) { mutableStateOf(initialTask?.category ?: "Általános") }
+
+    val quickIntervals = listOf(2, 3, 4, 7, 14, 30)
+    val categories = listOf("Általános", "Konyha", "Fürdő", "Nappali", "Háló", "Karbantartás")
+    val interval = intervalText.toIntOrNull() ?: 0
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (isEdit) "Feladat szerkesztése" else "Új lakásfeladat",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Feladat neve (pl. Porszívózás)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = intervalText,
+                    onValueChange = { input -> intervalText = input.filter { it.isDigit() } },
+                    label = { Text("Ismétlődés (nap)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    quickIntervals.forEach { days ->
+                        FilterChip(
+                            selected = intervalText == days.toString(),
+                            onClick = { intervalText = days.toString() },
+                            label = { Text("${days}n") }
+                        )
+                    }
+                }
+
+                Text("Kategória", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    categories.forEach { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Mégse")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { onConfirm(title, interval, category) },
+                        enabled = title.isNotBlank() && interval > 0
+                    ) {
+                        Text(if (isEdit) "Mentés" else "Hozzáadás")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    isDestructive: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Mégse")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = onConfirm,
+                        colors = if (isDestructive) {
+                            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        } else {
+                            ButtonDefaults.textButtonColors()
+                        }
+                    ) {
+                        Text(confirmLabel)
+                    }
+                }
+            }
+        }
+    }
+}
+
+===== FILE: features/routine/build.gradle.kts (475 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(compose.ui)
+}
+
+===== FILE: features/routine/src/main/kotlin/com/lifeos/feature/routine/RoutineScreen.kt (26572 B) =====
+package com.lifeos.feature.routine
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.database.RoutineItem
+import com.lifeos.core.database.RoutineTimeStatus
+import com.lifeos.core.ui.LifeOSCard
+import com.lifeos.core.ui.ScreenTitle
+import kotlinx.coroutines.delay
+import java.time.LocalTime
+
+@Composable
+fun RoutineScreen() {
+    val items by LifeOSDatabase.routineItems.collectAsState()
+    val completedIds by LifeOSDatabase.todayCompletedRoutineIds.collectAsState()
+    val streak by LifeOSDatabase.routineStreak.collectAsState()
+
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var itemToEdit by remember { mutableStateOf<RoutineItem?>(null) }
+    var itemToDelete by remember { mutableStateOf<RoutineItem?>(null) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            delay(15_000L)
+        }
+    }
+
+    val doneCount = items.count { completedIds.contains(it.id) }
+    val progress = if (items.isEmpty()) 0f else doneCount.toFloat() / items.size.toFloat()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Új rutin")
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ScreenTitle(
+                    title = "Napi Rutin",
+                    subtitle = if (items.isEmpty()) {
+                        "Kötelező és időzített napi elemek"
+                    } else {
+                        "$doneCount / ${items.size} kész ma (${(progress * 100).toInt()}%)"
+                    }
+                )
+
+                if (items.isNotEmpty()) {
+                    val fireColor = when {
+                        streak.completedToday -> MaterialTheme.colorScheme.primary
+                        streak.current > 0 -> Color(0xFFFBBF24)
+                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                    }
+
+                    LifeOSCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.LocalFireDepartment,
+                                    contentDescription = "Streak",
+                                    tint = fireColor,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "${streak.current} napos lánc",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = fireColor
+                                    )
+                                    Text(
+                                        text = if (streak.completedToday) {
+                                            "Mai kötelezők teljesítve"
+                                        } else {
+                                            "Pipáld ki a kötelezőket a lánc növeléséhez"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Rekord",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                                Text(
+                                    text = "${streak.best} nap",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
+                }
+
+                if (items.isEmpty()) {
+                    LifeOSCard {
+                        Text(
+                            text = "Még nincs beállított napi rutin",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Adj hozzá saját napi szokásokat pontos időponttal vagy egész naposként, esetleg tölts be egy induló csomagot.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                LifeOSDatabase.addRoutineItem("Reggeli súlymérés", true, 7, 0)
+                                LifeOSDatabase.addRoutineItem("Keto / étkezési ablak tartása", true, null, null)
+                                LifeOSDatabase.addRoutineItem("10 perc gyors rendrakás", true, 18, 30)
+                                LifeOSDatabase.addRoutineItem("Napi mozgás / edzés", true, 19, 0)
+                                LifeOSDatabase.addRoutineItem("Esti előkészület másnapra", false, 21, 30)
+                            }) {
+                                Text("Alapcsomag")
+                            }
+                            OutlinedButton(onClick = { showAddDialog = true }) {
+                                Text("Új elem")
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            val isDone = completedIds.contains(item.id)
+                            RoutineItemCard(
+                                item = item,
+                                isDone = isDone,
+                                now = now,
+                                onToggle = { LifeOSDatabase.toggleRoutineToday(item.id) },
+                                onEditRequest = { itemToEdit = item },
+                                onDeleteRequest = { itemToDelete = item }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showAddDialog) {
+            RoutineItemOverlayDialog(
+                initialItem = null,
+                onDismiss = { showAddDialog = false },
+                onConfirm = { title, isMandatory, hour, minute ->
+                    LifeOSDatabase.addRoutineItem(title, isMandatory, hour, minute)
+                    showAddDialog = false
+                }
+            )
+        }
+
+        itemToEdit?.let { editing ->
+            RoutineItemOverlayDialog(
+                initialItem = editing,
+                onDismiss = { itemToEdit = null },
+                onConfirm = { title, isMandatory, hour, minute ->
+                    LifeOSDatabase.updateRoutineItem(editing.id, title, isMandatory, hour, minute)
+                    itemToEdit = null
+                }
+            )
+        }
+
+        itemToDelete?.let { item ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { itemToDelete = null }
+                    )
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Rutin törlése",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Biztosan törlöd ezt az elemet: \"${item.title}\"?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { itemToDelete = null }) {
+                                Text("Mégse")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = {
+                                    LifeOSDatabase.deleteRoutineItem(item.id)
+                                    itemToDelete = null
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text("Törlés")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoutineItemCard(
+    item: RoutineItem,
+    isDone: Boolean,
+    now: LocalTime,
+    onToggle: () -> Unit,
+    onEditRequest: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    val timeStatus = if (isDone) RoutineTimeStatus.ANYTIME else item.timeStatus(now)
+    val timeStr = item.formattedTime()
+
+    val statusColor = when (timeStatus) {
+        RoutineTimeStatus.OVERDUE -> MaterialTheme.colorScheme.error
+        RoutineTimeStatus.DUE_NOW -> Color(0xFFFBBF24)
+        RoutineTimeStatus.UPCOMING -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+        RoutineTimeStatus.ANYTIME -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    }
+
+    val statusLabel = when {
+        isDone && timeStr != null -> "$timeStr • Kész"
+        timeStatus == RoutineTimeStatus.OVERDUE -> "$timeStr • Csúszásban"
+        timeStatus == RoutineTimeStatus.DUE_NOW -> "$timeStr • Aktuális"
+        timeStatus == RoutineTimeStatus.UPCOMING -> "$timeStr • Várakozik"
+        else -> null
+    }
+
+    val border = when (timeStatus) {
+        RoutineTimeStatus.OVERDUE -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f))
+        RoutineTimeStatus.DUE_NOW -> BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.7f))
+        else -> null
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = border
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = isDone, onCheckedChange = { onToggle() })
+                Spacer(Modifier.width(6.dp))
+                Column {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (isDone) FontWeight.Normal else FontWeight.Medium,
+                        textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                        color = if (isDone) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (item.isMandatory) "Kötelező" else "Opcionális",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (item.isMandatory) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            }
+                        )
+                        if (statusLabel != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    tint = if (isDone) MaterialTheme.colorScheme.primary else statusColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (timeStatus == RoutineTimeStatus.OVERDUE || timeStatus == RoutineTimeStatus.DUE_NOW) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    color = if (isDone) MaterialTheme.colorScheme.primary else statusColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onEditRequest, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Szerkesztés",
+                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onDeleteRequest, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Törlés",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoutineItemOverlayDialog(
+    initialItem: RoutineItem?,
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, isMandatory: Boolean, dueHour: Int?, dueMinute: Int?) -> Unit
+) {
+    val isEdit = initialItem != null
+    var title by remember(initialItem) { mutableStateOf(initialItem?.title ?: "") }
+    var isMandatory by remember(initialItem) { mutableStateOf(initialItem?.isMandatory ?: true) }
+    var hasTime by remember(initialItem) { mutableStateOf(initialItem?.hasSchedule ?: false) }
+    var hourText by remember(initialItem) {
+        mutableStateOf(initialItem?.dueHour?.toString()?.padStart(2, '0') ?: "07")
+    }
+    var minuteText by remember(initialItem) {
+        mutableStateOf(initialItem?.dueMinute?.toString()?.padStart(2, '0') ?: "00")
+    }
+
+    val quickTimes = listOf("07:00", "12:00", "18:00", "20:00", "21:30")
+    val h = hourText.toIntOrNull()
+    val m = minuteText.toIntOrNull()
+    val timeValid = !hasTime || (h != null && h in 0..23 && m != null && m in 0..59)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (isEdit) "Rutin szerkesztése" else "Új napi rutin elem",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Megnevezés") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Kötelező (Streak)")
+                    Switch(checked = isMandatory, onCheckedChange = { isMandatory = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Pontos időpont (óra:perc)")
+                    Switch(checked = hasTime, onCheckedChange = { hasTime = it })
+                }
+
+                if (hasTime) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = hourText,
+                            onValueChange = { input -> hourText = input.filter { it.isDigit() }.take(2) },
+                            label = { Text("Óra (0-23)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(":", style = MaterialTheme.typography.titleLarge)
+                        OutlinedTextField(
+                            value = minuteText,
+                            onValueChange = { input -> minuteText = input.filter { it.isDigit() }.take(2) },
+                            label = { Text("Perc (0-59)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        quickTimes.forEach { preset ->
+                            val parts = preset.split(":")
+                            val selected = hourText.padStart(2, '0') == parts[0] && minuteText.padStart(2, '0') == parts[1]
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    hourText = parts[0]
+                                    minuteText = parts[1]
+                                },
+                                label = { Text(preset) }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Mégse")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onConfirm(
+                                title,
+                                isMandatory,
+                                if (hasTime) h else null,
+                                if (hasTime) m else null
+                            )
+                        },
+                        enabled = title.isNotBlank() && timeValid
+                    ) {
+                        Text(if (isEdit) "Mentés" else "Hozzáadás")
+                    }
+                }
+            }
+        }
+    }
+}
+
+===== FILE: features/weight_diet/build.gradle.kts (475 B) =====
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+}
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+
+    implementation(compose.runtime)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(compose.ui)
+}
+
+===== FILE: features/weight_diet/src/main/kotlin/com/lifeos/feature/weightdiet/WeightDietScreen.kt (30256 B) =====
+package com.lifeos.feature.weightdiet
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.lifeos.core.database.LifeOSDatabase
+import com.lifeos.core.database.WeightEntry
+import com.lifeos.core.ui.LifeOSCard
+import com.lifeos.core.ui.ScreenTitle
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
+private val shortDateFormatter = DateTimeFormatter.ofPattern("MM.dd")
+
+@Composable
+fun WeightDietScreen() {
+    val entries by LifeOSDatabase.weightEntries.collectAsState()
+    val targetWeightKg by LifeOSDatabase.targetWeightKg.collectAsState()
+
+    val initialNow = remember { LocalTime.now() }
+    var weightInput by remember { mutableStateOf("") }
+    var hourInput by remember { mutableStateOf(String.format(Locale.US, "%02d", initialNow.hour)) }
+    var minuteInput by remember { mutableStateOf(String.format(Locale.US, "%02d", initialNow.minute)) }
+    var noteInput by remember { mutableStateOf("") }
+    var showTargetDialog by remember { mutableStateOf(false) }
+    var entryToDelete by remember { mutableStateOf<WeightEntry?>(null) }
+
+    val latest = entries.firstOrNull()
+    val todayEpochDay = remember { LocalDate.now().toEpochDay() }
+    val weighedToday = entries.any { it.epochDay == todayEpochDay }
+    val movingAvg7 = remember(entries) {
+        if (entries.isEmpty()) null
+        else entries.take(7).map { it.weightKg }.average()
+    }
+    val remainingToTarget = latest?.let { it.weightKg - targetWeightKg }
+    val chartEntries = remember(entries) { entries.take(30).reversed() }
+
+    val parsedWeight = weightInput.replace(',', '.').toDoubleOrNull()
+    val parsedHour = hourInput.toIntOrNull()
+    val parsedMinute = minuteInput.toIntOrNull()
+    val canSaveWeight = parsedWeight != null &&
+        parsedWeight in 30.0..300.0 &&
+        parsedHour != null && parsedHour in 0..23 &&
+        parsedMinute != null && parsedMinute in 0..59
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            item {
+                ScreenTitle(
+                    title = "Fogyás",
+                    subtitle = if (weighedToday) {
+                        "Óra:perc pontosságú súlynapló és 7 napos átlag"
+                    } else {
+                        "Óra:perc pontosságú súlynapló • Mai mérés még hiányzik"
+                    }
+                )
+            }
+
+            // 1. Összesítő kártya
+            item {
+                LifeOSCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MetricColumn(
+                            label = "Aktuális",
+                            value = latest?.let { formatKg(it.weightKg) } ?: "–"
+                        )
+                        MetricColumn(
+                            label = "7 napos átlag",
+                            value = movingAvg7?.let { formatKg(it) } ?: "–"
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Cél: ${formatKg(targetWeightKg)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                )
+                                IconButton(
+                                    onClick = { showTargetDialog = true },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Cél módosítása",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    remainingToTarget == null -> "–"
+                                    remainingToTarget <= 0.0 -> "Elérve!"
+                                    else -> "-${formatKg(remainingToTarget)}"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (remainingToTarget != null && remainingToTarget <= 0.0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Súlygrafikon
+            item {
+                WeightChartCard(
+                    entries = chartEntries,
+                    targetWeightKg = targetWeightKg
+                )
+            }
+
+            // 3. Óra:perc pontos súlyrögzítés
+            item {
+                LifeOSCard {
+                    Text(
+                        text = "Súly rögzítése (óra : perc)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = weightInput,
+                            onValueChange = { input ->
+                                weightInput = input.filter { it.isDigit() || it == '.' || it == ',' }
+                            },
+                            label = { Text("Súly (kg)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.3f)
+                        )
+                        OutlinedTextField(
+                            value = hourInput,
+                            onValueChange = { input ->
+                                hourInput = input.filter { it.isDigit() }.take(2)
+                            },
+                            label = { Text("Óra") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.75f)
+                        )
+                        OutlinedTextField(
+                            value = minuteInput,
+                            onValueChange = { input ->
+                                minuteInput = input.filter { it.isDigit() }.take(2)
+                            },
+                            label = { Text("Perc") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.75f)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = noteInput,
+                            onValueChange = { noteInput = it },
+                            label = { Text("Megjegyzés (opcionális)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (canSaveWeight && parsedWeight != null && parsedHour != null && parsedMinute != null) {
+                                    LifeOSDatabase.recordWeightEntry(
+                                        weightKg = parsedWeight,
+                                        hour = parsedHour,
+                                        minute = parsedMinute,
+                                        note = noteInput
+                                    )
+                                    val now = LocalTime.now()
+                                    weightInput = ""
+                                    noteInput = ""
+                                    hourInput = String.format(Locale.US, "%02d", now.hour)
+                                    minuteInput = String.format(Locale.US, "%02d", now.minute)
+                                }
+                            },
+                            enabled = canSaveWeight,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Mentés")
+                        }
+                    }
+                }
+            }
+
+            // 4. Előzmények fejléc
+            item {
+                Text(
+                    text = "Előzmények (${entries.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                )
+            }
+
+            if (entries.isEmpty()) {
+                item {
+                    LifeOSCard {
+                        Text(
+                            text = "Még nincs rögzített mérés. Írd be a súlyt és az időpontot fent a kezdéshez.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(entries, key = { _, item -> item.id }) { index, entry ->
+                    val previousEntry = entries.getOrNull(index + 1)
+                    val diff = previousEntry?.let { entry.weightKg - it.weightKg }
+
+                    WeightHistoryCard(
+                        entry = entry,
+                        diffFromPrevious = diff,
+                        onDeleteRequest = { entryToDelete = entry }
+                    )
+                }
+            }
+        }
+
+        if (showTargetDialog) {
+            var targetInput by remember { mutableStateOf(String.format(Locale.US, "%.1f", targetWeightKg)) }
+            val parsedTarget = targetInput.replace(',', '.').toDoubleOrNull()
+            val targetValid = parsedTarget != null && parsedTarget in 40.0..200.0
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showTargetDialog = false }
+                    )
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Célsúly beállítása",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = targetInput,
+                            onValueChange = { input ->
+                                targetInput = input.filter { it.isDigit() || it == '.' || it == ',' }
+                            },
+                            label = { Text("Cél (kg)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showTargetDialog = false }) {
+                                Text("Mégse")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    if (targetValid && parsedTarget != null) {
+                                        LifeOSDatabase.setTargetWeightKg(parsedTarget)
+                                        showTargetDialog = false
+                                    }
+                                },
+                                enabled = targetValid
+                            ) {
+                                Text("Mentés")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        entryToDelete?.let { entry ->
+            val dateText = entry.recordedDateTime().format(dateTimeFormatter)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { entryToDelete = null }
+                    )
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Mérés törlése",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Biztosan törlöd ezt a mérést: $dateText (${formatKg(entry.weightKg)})?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { entryToDelete = null }) {
+                                Text("Mégse")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = {
+                                    LifeOSDatabase.deleteWeightEntry(entry.id)
+                                    entryToDelete = null
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text("Törlés")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightChartCard(
+    entries: List<WeightEntry>,
+    targetWeightKg: Double
+) {
+    val dailyColor = MaterialTheme.colorScheme.secondary
+    val avgColor = MaterialTheme.colorScheme.primary
+    val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val targetColor = Color(0xFFFBBF24).copy(alpha = 0.7f)
+
+    LifeOSCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Súlygrafikon (utolsó ${entries.size} mérés)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LegendItem(color = dailyColor, label = "Mért")
+                LegendItem(color = avgColor, label = "7n átlag")
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (entries.size < 2) {
+            Text(
+                text = "Legalább 2 rögzített mérés szükséges a grafikon kirajzolásához.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+        } else {
+            val movingAvgs = remember(entries) {
+                entries.indices.map { i ->
+                    val start = (i - 6).coerceAtLeast(0)
+                    entries.subList(start, i + 1).map { it.weightKg }.average()
+                }
+            }
+
+            val rawMin = entries.minOf { it.weightKg }
+            val rawMax = entries.maxOf { it.weightKg }
+            val padding = ((rawMax - rawMin) * 0.15).coerceAtLeast(0.5)
+            val minY = rawMin - padding
+            val maxY = rawMax + padding
+            val rangeY = (maxY - minY).coerceAtLeast(0.1)
+
+            val firstDate = LocalDate.ofEpochDay(entries.first().epochDay).format(shortDateFormatter)
+            val lastDate = LocalDate.ofEpochDay(entries.last().epochDay).format(shortDateFormatter)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Max: ${formatKg(rawMax)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+                Text(
+                    text = "Min: ${formatKg(rawMin)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val stepX = w / (entries.size - 1).coerceAtLeast(1)
+
+                fun yFor(kg: Double): Float {
+                    val norm = ((kg - minY) / rangeY).toFloat().coerceIn(0f, 1f)
+                    return h - (norm * h)
+                }
+
+                for (i in 0..3) {
+                    val y = h * (i / 3f)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1f
+                    )
+                }
+
+                if (targetWeightKg in minY..maxY) {
+                    val targetY = yFor(targetWeightKg)
+                    drawLine(
+                        color = targetColor,
+                        start = Offset(0f, targetY),
+                        end = Offset(w, targetY),
+                        strokeWidth = 2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                    )
+                }
+
+                val dailyPath = Path()
+                entries.forEachIndexed { idx, entry ->
+                    val x = idx * stepX
+                    val y = yFor(entry.weightKg)
+                    if (idx == 0) dailyPath.moveTo(x, y) else dailyPath.lineTo(x, y)
+                }
+                drawPath(
+                    path = dailyPath,
+                    color = dailyColor.copy(alpha = 0.55f),
+                    style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                val avgPath = Path()
+                movingAvgs.forEachIndexed { idx, avg ->
+                    val x = idx * stepX
+                    val y = yFor(avg)
+                    if (idx == 0) avgPath.moveTo(x, y) else avgPath.lineTo(x, y)
+                }
+                drawPath(
+                    path = avgPath,
+                    color = avgColor,
+                    style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                entries.forEachIndexed { idx, entry ->
+                    val x = idx * stepX
+                    val y = yFor(entry.weightKg)
+                    drawCircle(
+                        color = dailyColor,
+                        radius = 4.5f,
+                        center = Offset(x, y)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = firstDate,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
+                Text(
+                    text = lastDate,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(color = color, shape = CircleShape)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
+    }
+}
+
+@Composable
+private fun MetricColumn(label: String, value: String) {
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun WeightHistoryCard(
+    entry: WeightEntry,
+    diffFromPrevious: Double?,
+    onDeleteRequest: () -> Unit
+) {
+    val dateTimeStr = entry.recordedDateTime().format(dateTimeFormatter)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = dateTimeStr,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+                if (entry.note.isNotBlank()) {
+                    Text(
+                        text = entry.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (diffFromPrevious != null) {
+                    val sign = if (diffFromPrevious > 0) "+" else ""
+                    val diffColor = when {
+                        diffFromPrevious < 0 -> MaterialTheme.colorScheme.primary
+                        diffFromPrevious > 0 -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    }
+                    Text(
+                        text = "$sign${String.format(Locale.US, "%.1f", diffFromPrevious)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = diffColor
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+
+                Text(
+                    text = formatKg(entry.weightKg),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                IconButton(onClick = onDeleteRequest) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Törlés",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatKg(value: Double): String {
+    return "${String.format(Locale.US, "%.1f", value)} kg"
+}
+
+===== FILE: gradle/libs.versions.toml (1290 B) =====
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+compose = "1.7.1"
+coroutines = "1.9.0"
+sqliteJdbc = "3.47.1.0"
+activityCompose = "1.9.3"
+coreKtx = "1.15.0"
+
+[libraries]
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-swing = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+

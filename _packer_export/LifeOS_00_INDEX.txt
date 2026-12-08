@@ -1,0 +1,294 @@
+# PROJECT INDEX: LifeOS
+# ROOT: C:\Users\percz\Documents\GitHub\LifeOS
+# GENERATED_UTC: 2026-12-08T06:01:17.562042+00:00
+# TOTAL_CODE_FILES: 34 | TOTAL_PARTS: 1 | MAX_PART_LIMIT: 200 KB
+
+## 1. PART TARTALOMJEGYZÉK (Melyik fájl hol található)
+- LifeOS_part_01.txt -> .gitattributes (2 sor, 0.1 KB)
+- LifeOS_part_01.txt -> .gitignore (18 sor, 0.2 KB)
+- LifeOS_part_01.txt -> build.gradle.kts (9 sor, 0.4 KB)
+- LifeOS_part_01.txt -> gradle.properties (6 sor, 0.2 KB)
+- LifeOS_part_01.txt -> hibalista.txt (0 sor, 0.0 KB)
+- LifeOS_part_01.txt -> settings.gradle.kts (35 sor, 0.8 KB)
+- LifeOS_part_01.txt -> androidApp/build.gradle.kts (55 sor, 1.3 KB)
+- LifeOS_part_01.txt -> androidApp/src/main/AndroidManifest.xml (28 sor, 1.1 KB)
+- LifeOS_part_01.txt -> androidApp/src/main/kotlin/com/lifeos/android/AndroidSqlDriver.kt (75 sor, 2.8 KB)
+- LifeOS_part_01.txt -> androidApp/src/main/kotlin/com/lifeos/android/MainActivity.kt (110 sor, 4.2 KB)
+- LifeOS_part_01.txt -> androidApp/src/main/kotlin/com/lifeos/android/notifications/AndroidNotificationScheduler.kt (76 sor, 2.5 KB)
+- LifeOS_part_01.txt -> androidApp/src/main/kotlin/com/lifeos/android/notifications/RoutineAlarmReceiver.kt (55 sor, 2.0 KB)
+- LifeOS_part_01.txt -> core/common/build.gradle.kts (6 sor, 0.1 KB)
+- LifeOS_part_01.txt -> core/common/src/main/kotlin/com/lifeos/core/common/NotificationScheduler.kt (17 sor, 0.6 KB)
+- LifeOS_part_01.txt -> core/database/build.gradle.kts (7 sor, 0.2 KB)
+- LifeOS_part_01.txt -> core/database/src/main/kotlin/com/lifeos/core/database/LifeOSDatabase.kt (446 sor, 16.3 KB)
+- LifeOS_part_01.txt -> core/database/src/main/kotlin/com/lifeos/core/database/Models.kt (88 sor, 2.4 KB)
+- LifeOS_part_01.txt -> core/database/src/main/kotlin/com/lifeos/core/database/SqlDriver.kt (16 sor, 0.5 KB)
+- LifeOS_part_01.txt -> core/ui/build.gradle.kts (12 sor, 0.3 KB)
+- LifeOS_part_01.txt -> core/ui/src/main/kotlin/com/lifeos/core/ui/LifeOSTheme.kt (66 sor, 2.2 KB)
+- LifeOS_part_01.txt -> desktopApp/build.gradle.kts (29 sor, 0.8 KB)
+- LifeOS_part_01.txt -> desktopApp/src/main/kotlin/com/lifeos/desktop/JdbcSqlDriver.kt (95 sor, 3.2 KB)
+- LifeOS_part_01.txt -> desktopApp/src/main/kotlin/com/lifeos/desktop/Main.kt (89 sor, 3.4 KB)
+- LifeOS_part_01.txt -> features/dashboard/build.gradle.kts (16 sor, 0.5 KB)
+- LifeOS_part_01.txt -> features/dashboard/src/main/kotlin/com/lifeos/feature/dashboard/DashboardScreen.kt (443 sor, 21.2 KB)
+- LifeOS_part_01.txt -> features/fasting/build.gradle.kts (16 sor, 0.5 KB)
+- LifeOS_part_01.txt -> features/fasting/src/main/kotlin/com/lifeos/feature/fasting/FastingScreen.kt (288 sor, 12.2 KB)
+- LifeOS_part_01.txt -> features/home_tasks/build.gradle.kts (16 sor, 0.5 KB)
+- LifeOS_part_01.txt -> features/home_tasks/src/main/kotlin/com/lifeos/feature/hometasks/HomeTasksScreen.kt (484 sor, 18.8 KB)
+- LifeOS_part_01.txt -> features/routine/build.gradle.kts (16 sor, 0.5 KB)
+- LifeOS_part_01.txt -> features/routine/src/main/kotlin/com/lifeos/feature/routine/RoutineScreen.kt (586 sor, 25.9 KB)
+- LifeOS_part_01.txt -> features/weight_diet/build.gradle.kts (16 sor, 0.5 KB)
+- LifeOS_part_01.txt -> features/weight_diet/src/main/kotlin/com/lifeos/feature/weightdiet/WeightDietScreen.kt (707 sor, 29.5 KB)
+- LifeOS_part_01.txt -> gradle/libs.versions.toml (24 sor, 1.3 KB)
+
+## 2. MAPPASTRUKTÚRA
+.gitattributes
+.gitignore
+build.gradle.kts
+gradle.properties
+hibalista.txt
+local.properties [kihagyva: gitignore]
+settings.gradle.kts
+  androidApp/
+    build.gradle.kts
+    src/
+      main/
+        AndroidManifest.xml
+        kotlin/
+          com/
+            lifeos/
+              android/
+                AndroidSqlDriver.kt
+                MainActivity.kt
+                notifications/
+                  AndroidNotificationScheduler.kt
+                  RoutineAlarmReceiver.kt
+  core/
+    common/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                core/
+                  common/
+                    NotificationScheduler.kt
+    database/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                core/
+                  database/
+                    LifeOSDatabase.kt
+                    Models.kt
+                    SqlDriver.kt
+    ui/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                core/
+                  ui/
+                    LifeOSTheme.kt
+  desktopApp/
+    build.gradle.kts
+    src/
+      main/
+        kotlin/
+          com/
+            lifeos/
+              desktop/
+                JdbcSqlDriver.kt
+                Main.kt
+  features/
+    dashboard/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                feature/
+                  dashboard/
+                    DashboardScreen.kt
+    fasting/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                feature/
+                  fasting/
+                    FastingScreen.kt
+    home_tasks/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                feature/
+                  hometasks/
+                    HomeTasksScreen.kt
+    routine/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                feature/
+                  routine/
+                    RoutineScreen.kt
+    weight_diet/
+      build.gradle.kts
+      src/
+        main/
+          kotlin/
+            com/
+              lifeos/
+                feature/
+                  weightdiet/
+                    WeightDietScreen.kt
+  gradle/
+    libs.versions.toml
+
+## 3. KÓDSZERKEZET-TÉRKÉP (Osztályok és függvények)
+### androidApp/src/main/kotlin/com/lifeos/android/AndroidSqlDriver.kt
+  L10: class AndroidSqlDriver(context: Context) :
+  L13: override fun onConfigure(db: SQLiteDatabase) {
+  L18: override fun onCreate(db: SQLiteDatabase) {}
+  L19: override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+  L21: override fun execute(sql: String, args: List<Any?>) {
+  L30: override fun insert(sql: String, args: List<Any?>): Long {
+  L60: private class AndroidSqlRow(private val cursor: Cursor) : SqlRow {
+  L61: private fun col(name: String): Int = cursor.getColumnIndexOrThrow(name)
+  L62: override fun getLong(column: String): Long = cursor.getLong(col(column))
+  L63: override fun getLongOrNull(column: String): Long? {
+  L67: override fun getInt(column: String): Int = cursor.getInt(col(column))
+  L68: override fun getIntOrNull(column: String): Int? {
+  L72: override fun getDouble(column: String): Double = cursor.getDouble(col(column))
+  L73: override fun getString(column: String): String = cursor.getString(col(column)) ?: ""
+### androidApp/src/main/kotlin/com/lifeos/android/MainActivity.kt
+  L42: private enum class AndroidTab(val label: String, val icon: ImageVector) {
+  L50: class MainActivity : ComponentActivity() {
+  L51: override fun onCreate(savedInstanceState: Bundle?) {
+  L62: private fun requestNotificationPermissionIfNeeded() {
+  L80: private fun AndroidAppRoot() {
+### androidApp/src/main/kotlin/com/lifeos/android/notifications/AndroidNotificationScheduler.kt
+  L11: class AndroidNotificationScheduler(
+  L17: override fun scheduleDailyRoutine(id: Long, title: String, hour: Int, minute: Int) {
+  L63: override fun cancelRoutine(id: Long) {
+### androidApp/src/main/kotlin/com/lifeos/android/notifications/RoutineAlarmReceiver.kt
+  L11: class RoutineAlarmReceiver : BroadcastReceiver() {
+  L13: override fun onReceive(context: Context, intent: Intent) {
+### core/common/src/main/kotlin/com/lifeos/core/common/NotificationScheduler.kt
+  L3: interface NotificationScheduler {
+  L4: fun scheduleDailyRoutine(id: Long, title: String, hour: Int, minute: Int)
+  L5: fun cancelRoutine(id: Long)
+  L8: object NoOpNotificationScheduler : NotificationScheduler {
+  L9: override fun scheduleDailyRoutine(id: Long, title: String, hour: Int, minute: Int) {
+  L14: override fun cancelRoutine(id: Long) {
+### core/database/src/main/kotlin/com/lifeos/core/database/LifeOSDatabase.kt
+  L13: object LifeOSDatabase {
+  L45: fun init(sqlDriver: SqlDriver, scheduler: NotificationScheduler = NoOpNotificationSched...
+  L145: fun refreshAll() {
+  L154: fun refreshSettings() {
+  L159: fun getSetting(key: String): String? {
+  L165: fun setSetting(key: String, value: String) {
+  L176: fun setTargetWeightKg(weightKg: Double) {
+  L180: fun refreshHomeTasks() {
+  L196: fun addHomeTask(title: String, intervalDays: Int, category: String = "Általános") {
+  L206: fun updateHomeTask(taskId: Long, title: String, intervalDays: Int, category: String = "...
+  L214: fun markHomeTaskDone(taskId: Long) {
+  L223: fun deleteHomeTask(taskId: Long) {
+  L228: fun refreshWeightEntries() {
+  L245: fun recordWeightEntry(
+  L264: fun upsertWeightEntry(weightKg: Double, epochDay: Long = LocalDate.now().toEpochDay(), ...
+  L275: fun deleteWeightEntry(entryId: Long) {
+  L280: fun refreshRoutine() {
+  L307: private fun calculateStreak(
+  L341: fun addRoutineItem(
+  L360: fun updateRoutineItem(
+  L381: fun toggleRoutineToday(itemId: Long) {
+  L398: fun deleteRoutineItem(itemId: Long) {
+  L404: fun refreshFasting() {
+  L420: fun startFast(targetHours: Int, protocolName: String) {
+  L433: fun endActiveFast() {
+  L442: fun deleteFastSession(sessionId: Long) {
+### core/database/src/main/kotlin/com/lifeos/core/database/Models.kt
+  L8: data class HomeTask(
+  L15: fun daysRemaining(todayEpochDay: Long = LocalDate.now().toEpochDay()): Int {
+  L20: fun isOverdue(todayEpochDay: Long = LocalDate.now().toEpochDay()): Boolean {
+  L25: data class WeightEntry(
+  L35: fun recordedDateTime(zoneId: ZoneId = ZoneId.systemDefault()) =
+  L39: enum class RoutineTimeStatus {
+  L46: data class RoutineItem(
+  L56: fun formattedTime(): String? {
+  L62: fun timeStatus(now: LocalTime = LocalTime.now()): RoutineTimeStatus {
+  L74: data class RoutineStreak(
+  L80: data class FastingSession(
+### core/database/src/main/kotlin/com/lifeos/core/database/SqlDriver.kt
+  L3: interface SqlRow {
+  L4: fun getLong(column: String): Long
+  L5: fun getLongOrNull(column: String): Long?
+  L6: fun getInt(column: String): Int
+  L7: fun getIntOrNull(column: String): Int?
+  L8: fun getDouble(column: String): Double
+  L9: fun getString(column: String): String
+  L12: interface SqlDriver {
+  L13: fun execute(sql: String, args: List<Any?> = emptyList())
+  L14: fun insert(sql: String, args: List<Any?> = emptyList()): Long
+### core/ui/src/main/kotlin/com/lifeos/core/ui/LifeOSTheme.kt
+  L31: fun LifeOSTheme(content: @Composable () -> Unit) {
+  L39: fun ScreenTitle(title: String, subtitle: String) {
+  L56: fun LifeOSCard(
+### desktopApp/src/main/kotlin/com/lifeos/desktop/JdbcSqlDriver.kt
+  L13: class JdbcSqlDriver : SqlDriver {
+  L30: private fun bindArgs(ps: PreparedStatement, args: List<Any?>) {
+  L44: override fun execute(sql: String, args: List<Any?>) {
+  L53: override fun insert(sql: String, args: List<Any?>): Long {
+  L81: private class JdbcSqlRow(private val rs: ResultSet) : SqlRow {
+  L82: override fun getLong(column: String): Long = rs.getLong(column)
+  L83: override fun getLongOrNull(column: String): Long? {
+  L87: override fun getInt(column: String): Int = rs.getInt(column)
+  L88: override fun getIntOrNull(column: String): Int? {
+  L92: override fun getDouble(column: String): Double = rs.getDouble(column)
+  L93: override fun getString(column: String): String = rs.getString(column) ?: ""
+### desktopApp/src/main/kotlin/com/lifeos/desktop/Main.kt
+  L37: private enum class AppTab(val label: String, val icon: ImageVector) {
+  L46: private fun LifeOSAppRoot() {
+  L78: fun main() {
+### features/dashboard/src/main/kotlin/com/lifeos/feature/dashboard/DashboardScreen.kt
+  L50: fun DashboardScreen() {
+  L430: private fun formatDuration(millis: Long): String {
+  L438: private fun formatDurationShort(millis: Long): String {
+### features/fasting/src/main/kotlin/com/lifeos/feature/fasting/FastingScreen.kt
+  L54: private data class FastProtocol(val name: String, val hours: Int, val desc: String)
+  L67: fun FastingScreen() {
+  L228: private fun FastingHistoryCard(
+  L275: private fun formatDuration(millis: Long): String {
+  L283: private fun formatDurationShort(millis: Long): String {
+### features/home_tasks/src/main/kotlin/com/lifeos/feature/hometasks/HomeTasksScreen.kt
+  L62: fun HomeTasksScreen() {
+  L169: private fun EmptyHomeTasksState(
+  L198: private fun HomeTaskItemCard(
+  L310: private fun HomeTaskOverlayDialog(
+  L416: private fun OverlayConfirmDialog(
+### features/routine/src/main/kotlin/com/lifeos/feature/routine/RoutineScreen.kt
+  L69: fun RoutineScreen() {
+  L321: private fun RoutineItemCard(
+  L443: private fun RoutineItemOverlayDialog(
+### features/weight_diet/src/main/kotlin/com/lifeos/feature/weightdiet/WeightDietScreen.kt
+  L68: fun WeightDietScreen() {
+  L432: private fun WeightChartCard(
+  L511: fun yFor(kg: Double): Float {
+  L594: private fun LegendItem(color: Color, label: String) {
+  L611: private fun MetricColumn(label: String, value: String) {
+  L628: private fun WeightHistoryCard(
+  L705: private fun formatKg(value: Double): String {

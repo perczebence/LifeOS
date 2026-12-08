@@ -6,6 +6,7 @@ interface SqlRow {
     fun getInt(column: String): Int
     fun getIntOrNull(column: String): Int?
     fun getDouble(column: String): Double
+    fun getDoubleOrNull(column: String): Double?
     fun getString(column: String): String
 }
 

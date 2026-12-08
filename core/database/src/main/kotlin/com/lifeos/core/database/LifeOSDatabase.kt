@@ -5,10 +5,12 @@ import com.lifeos.core.common.NotificationScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Locale
 
 object LifeOSDatabase {
     private const val KEY_TARGET_WEIGHT_KG = "target_weight_kg"
@@ -64,6 +66,7 @@ object LifeOSDatabase {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 epoch_day INTEGER NOT NULL,
                 weight_kg REAL NOT NULL,
+                body_fat_percent REAL,
                 note TEXT NOT NULL DEFAULT '',
                 recorded_epoch_millis INTEGER NOT NULL DEFAULT 0
             )
@@ -119,27 +122,63 @@ object LifeOSDatabase {
             driver.execute("ALTER TABLE routine_items ADD COLUMN due_minute INTEGER")
         }
 
+        migrateWeightEntriesIfNeeded()
+
+        initialized = true
+        refreshAll()
+    }
+
+    private fun migrateWeightEntriesIfNeeded() {
+        val tableSql = driver.query(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'weight_entries'"
+        ) { it.getString("sql") }.firstOrNull().orEmpty()
+
         val weightCols = driver.query("PRAGMA table_info(weight_entries)") { it.getString("name") }.toSet()
-        if (!weightCols.contains("recorded_epoch_millis")) {
-            driver.execute("ALTER TABLE weight_entries ADD COLUMN recorded_epoch_millis INTEGER NOT NULL DEFAULT 0")
+        val hasUniqueConstraint = tableSql.contains("UNIQUE", ignoreCase = true)
+        val missingBodyFat = !weightCols.contains("body_fat_percent")
+        val missingMillis = !weightCols.contains("recorded_epoch_millis")
+
+        if (hasUniqueConstraint || missingBodyFat || missingMillis) {
+            driver.execute("DROP TABLE IF EXISTS weight_entries_new")
+            driver.execute(
+                """
+                CREATE TABLE weight_entries_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    epoch_day INTEGER NOT NULL,
+                    weight_kg REAL NOT NULL,
+                    body_fat_percent REAL,
+                    note TEXT NOT NULL DEFAULT '',
+                    recorded_epoch_millis INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent()
+            )
+            val bodyFatSelect = if (weightCols.contains("body_fat_percent")) "body_fat_percent" else "NULL"
+            val millisSelect = if (weightCols.contains("recorded_epoch_millis")) "recorded_epoch_millis" else "0"
+            val noteSelect = if (weightCols.contains("note")) "COALESCE(note, '')" else "''"
+
+            driver.execute(
+                """
+                INSERT INTO weight_entries_new (id, epoch_day, weight_kg, body_fat_percent, note, recorded_epoch_millis)
+                SELECT id, epoch_day, weight_kg, $bodyFatSelect, $noteSelect, $millisSelect FROM weight_entries
+                """.trimIndent()
+            )
+            driver.execute("DROP TABLE weight_entries")
+            driver.execute("ALTER TABLE weight_entries_new RENAME TO weight_entries")
         }
 
         val zone = ZoneId.systemDefault()
         val legacyRows = driver.query(
-            "SELECT id, epoch_day, recorded_epoch_millis FROM weight_entries WHERE recorded_epoch_millis <= 0"
+            "SELECT id, epoch_day FROM weight_entries WHERE recorded_epoch_millis <= 0"
         ) { rs ->
-            Triple(rs.getLong("id"), rs.getLong("epoch_day"), rs.getLong("recorded_epoch_millis"))
+            rs.getLong("id") to rs.getLong("epoch_day")
         }
-        for ((id, epochDay, _) in legacyRows) {
+        for ((id, epochDay) in legacyRows) {
             val millis = LocalDate.ofEpochDay(epochDay).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
             driver.execute(
                 "UPDATE weight_entries SET recorded_epoch_millis = ? WHERE id = ?",
                 listOf(millis, id)
             )
         }
-
-        initialized = true
-        refreshAll()
     }
 
     fun refreshAll() {
@@ -227,7 +266,7 @@ object LifeOSDatabase {
 
     fun refreshWeightEntries() {
         _weightEntries.value = driver.query(
-            "SELECT id, epoch_day, weight_kg, note, recorded_epoch_millis FROM weight_entries ORDER BY recorded_epoch_millis DESC, id DESC"
+            "SELECT id, epoch_day, weight_kg, body_fat_percent, note, recorded_epoch_millis FROM weight_entries ORDER BY recorded_epoch_millis DESC, id DESC"
         ) { rs ->
             val epochDay = rs.getLong("epoch_day")
             val millis = rs.getLongOrNull("recorded_epoch_millis")
@@ -236,6 +275,7 @@ object LifeOSDatabase {
                 id = rs.getLong("id"),
                 epochDay = epochDay,
                 weightKg = rs.getDouble("weight_kg"),
+                bodyFatPercent = rs.getDoubleOrNull("body_fat_percent"),
                 note = rs.getString("note"),
                 recordedEpochMillis = millis
             )
@@ -244,32 +284,82 @@ object LifeOSDatabase {
 
     fun recordWeightEntry(
         weightKg: Double,
+        bodyFatPercent: Double,
         hour: Int,
         minute: Int,
         note: String = "",
         date: LocalDate = LocalDate.now()
-    ) {
+    ): List<String> {
         val safeHour = hour.coerceIn(0, 23)
         val safeMinute = minute.coerceIn(0, 59)
         val dateTime = LocalDateTime.of(date, LocalTime.of(safeHour, safeMinute))
         val millis = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
         driver.insert(
-            "INSERT INTO weight_entries (epoch_day, weight_kg, note, recorded_epoch_millis) VALUES (?, ?, ?, ?)",
-            listOf(date.toEpochDay(), weightKg, note.trim(), millis)
+            "INSERT INTO weight_entries (epoch_day, weight_kg, body_fat_percent, note, recorded_epoch_millis) VALUES (?, ?, ?, ?, ?)",
+            listOf(date.toEpochDay(), weightKg, bodyFatPercent, note.trim(), millis)
         )
         refreshWeightEntries()
+        return autoCompleteWeightRoutines(date.toEpochDay(), safeHour, safeMinute)
     }
 
-    fun upsertWeightEntry(weightKg: Double, epochDay: Long = LocalDate.now().toEpochDay(), note: String = "") {
-        val now = LocalTime.now()
-        recordWeightEntry(
-            weightKg = weightKg,
-            hour = now.hour,
-            minute = now.minute,
-            note = note,
-            date = LocalDate.ofEpochDay(epochDay)
-        )
+    private fun normalizeHu(text: String): String {
+        val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+    }
+
+    private fun autoCompleteWeightRoutines(
+        epochDay: Long,
+        hour: Int,
+        minute: Int
+    ): List<String> {
+        val totalMinutes = hour * 60 + minute
+        val isMorningWindow = totalMinutes in (5 * 60)..(10 * 60)          // 05:00 - 10:00
+        val isEveningWindow = totalMinutes in (17 * 60)..(23 * 60 + 59)    // 17:00 - 24:00
+
+        if (!isMorningWindow && !isEveningWindow) return emptyList()
+
+        val routines = driver.query(
+            "SELECT id, title, is_mandatory, sort_order, due_hour, due_minute FROM routine_items"
+        ) { rs ->
+            RoutineItem(
+                id = rs.getLong("id"),
+                title = rs.getString("title"),
+                isMandatory = rs.getInt("is_mandatory") == 1,
+                sortOrder = rs.getInt("sort_order"),
+                dueHour = rs.getIntOrNull("due_hour"),
+                dueMinute = rs.getIntOrNull("due_minute")
+            )
+        }
+
+        val matchedTitles = mutableListOf<String>()
+        for (item in routines) {
+            val norm = normalizeHu(item.title)
+            val isWeightRoutine = norm.contains("suly") || norm.contains("merleg") || norm.contains("testzsir")
+            if (!isWeightRoutine) continue
+
+            val hasMorningWord = norm.contains("reggel") || norm.contains("delelott")
+            val hasEveningWord = norm.contains("est") || norm.contains("ejjel")
+
+            val shouldComplete = when {
+                isMorningWindow -> hasMorningWord || (!hasEveningWord && (item.dueHour == null || item.dueHour in 5..10))
+                isEveningWindow -> hasEveningWord || (!hasMorningWord && item.dueHour != null && item.dueHour in 17..23)
+                else -> false
+            }
+
+            if (shouldComplete) {
+                driver.execute(
+                    "INSERT OR IGNORE INTO routine_logs (routine_item_id, epoch_day) VALUES (?, ?)",
+                    listOf(item.id, epochDay)
+                )
+                matchedTitles.add(item.title)
+            }
+        }
+
+        if (matchedTitles.isNotEmpty()) {
+            refreshRoutine()
+        }
+        return matchedTitles
     }
 
     fun deleteWeightEntry(entryId: Long) {

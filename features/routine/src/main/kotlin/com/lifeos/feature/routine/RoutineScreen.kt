@@ -201,6 +201,7 @@ fun RoutineScreen() {
                                 LifeOSDatabase.addRoutineItem("Keto / étkezési ablak tartása", true, null, null)
                                 LifeOSDatabase.addRoutineItem("10 perc gyors rendrakás", true, 18, 30)
                                 LifeOSDatabase.addRoutineItem("Napi mozgás / edzés", true, 19, 0)
+                                LifeOSDatabase.addRoutineItem("Esti súlymérés", true, 20, 0)
                                 LifeOSDatabase.addRoutineItem("Esti előkészület másnapra", false, 21, 30)
                             }) {
                                 Text("Alapcsomag")

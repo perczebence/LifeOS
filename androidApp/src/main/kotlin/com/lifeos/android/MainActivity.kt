@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,7 +15,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MonitorWeight
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,7 +34,6 @@ import com.lifeos.android.notifications.AndroidNotificationScheduler
 import com.lifeos.core.database.LifeOSDatabase
 import com.lifeos.core.ui.LifeOSTheme
 import com.lifeos.feature.dashboard.DashboardScreen
-import com.lifeos.feature.fasting.FastingScreen
 import com.lifeos.feature.hometasks.HomeTasksScreen
 import com.lifeos.feature.routine.RoutineScreen
 import com.lifeos.feature.weightdiet.WeightDietScreen
@@ -43,16 +42,19 @@ private enum class AndroidTab(val label: String, val icon: ImageVector) {
     DASHBOARD("Főoldal", Icons.Default.Dashboard),
     HOME("Lakás", Icons.Default.Home),
     WEIGHT("Fogyás", Icons.Default.MonitorWeight),
-    FASTING("Böjt", Icons.Default.Timer),
     ROUTINE("Rutin", Icons.Default.CheckCircle)
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         requestNotificationPermissionIfNeeded()
-        LifeOSDatabase.init(sqlDriver = AndroidSqlDriver(applicationContext), scheduler = AndroidNotificationScheduler(applicationContext))
+        LifeOSDatabase.init(
+            sqlDriver = AndroidSqlDriver(applicationContext),
+            scheduler = AndroidNotificationScheduler(applicationContext)
+        )
 
         setContent {
             AndroidAppRoot()
@@ -101,7 +103,6 @@ private fun AndroidAppRoot() {
                     AndroidTab.DASHBOARD -> DashboardScreen()
                     AndroidTab.HOME -> HomeTasksScreen()
                     AndroidTab.WEIGHT -> WeightDietScreen()
-                    AndroidTab.FASTING -> FastingScreen()
                     AndroidTab.ROUTINE -> RoutineScreen()
                 }
             }

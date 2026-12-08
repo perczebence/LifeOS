@@ -26,6 +26,7 @@ data class WeightEntry(
     val id: Long = 0,
     val epochDay: Long,
     val weightKg: Double,
+    val bodyFatPercent: Double? = null,
     val note: String = "",
     val recordedEpochMillis: Long = LocalDate.ofEpochDay(epochDay)
         .atStartOfDay(ZoneId.systemDefault())
